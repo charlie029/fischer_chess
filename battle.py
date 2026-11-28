@@ -5,7 +5,8 @@ see lichess_puzzles.py) is a turn:
   * a solve is the partner's attack; how it was solved sets the damage
       - deep think (first try, no hint, thought >= DEEP_THINK_SECS): critical hit, 2x
       - first try, no hint: normal hit, 1x
-      - solved after a miss, or with a hint: weak hit, 0.5x
+      - with a hint: weak hit, 0.5x
+      - solved after a wrong move: no damage (the miss already cost HP)
   * every wrong move lets the trainer's Pokémon hit back
   * the partner's mastery of the puzzle's core tactic adds damage (see core_tactics.py):
     every MASTERY_STEP points in that tactic is +10%, up to +50%
@@ -230,8 +231,11 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
         if puzzle_id in st["hit_puzzles"]:
             return st  # this puzzle already hit once this battle
         st["hit_puzzles"].append(puzzle_id)
-        first_try = int(attempt.get("attempt_no") or 1) == 1 and not attempt.get("hinted")
-        if deep_think:
+        retry = int(attempt.get("attempt_no") or 1) > 1
+        first_try = not retry and not attempt.get("hinted")
+        if retry:
+            mult, kind, text = 0.0, "retry", "Solved after a wrong move, so no damage. Get it on the first try to strike!"
+        elif deep_think:
             mult, kind, text = 2.0, "crit", "Critical hit! Deep thinking pays off."
         elif first_try:
             mult, kind, text = 1.0, "hit", "Direct hit!"
@@ -245,14 +249,14 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
         bonus_by = {k: me.get("mastery", {}).get(k, 0) for k in cores}
         best = max(bonus_by, key=bonus_by.get) if bonus_by else None
         bonus = bonus_by[best] if best else 0
-        if bonus:
+        if bonus and not retry:
             mult *= 1 + bonus
             text += f" 🎯 {core_tactics.LABELS[best]} mastery: +{round(bonus * 100)}% damage!"
-        dmg = max(1, round(me["attack"] * mult))
+        dmg = 0 if retry else max(1, round(me["attack"] * mult))
         if first_try:   # battle puzzles get harder as you play well
             st["rating"] = min(MAX_PUZZLE_RATING, st.get("rating", START_RATING) + 50)
         foe["cur_hp"] = max(0, foe["cur_hp"] - dmg)
-        event.update({"by": "me", "kind": kind, "damage": dmg, "super": bool(bonus)})
+        event.update({"by": "me", "kind": kind, "damage": dmg, "super": bool(bonus) and not retry})
         st["log"].append(f"{me['name']} attacks for {dmg}. {text}")
     else:
         dmg = foe["attack"]

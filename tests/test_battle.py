@@ -117,7 +117,7 @@ class BattleTest(unittest.TestCase):
         self.start()
         self.assertEqual(self.hit(self.puzzle(), deep=True)["last"]["damage"], 16)
         self.assertEqual(self.hit(self.puzzle())["last"]["damage"], 8)
-        self.assertEqual(self.hit(self.puzzle(), attempt_no=2)["last"]["damage"], 4)
+        self.assertEqual(self.hit(self.puzzle(), attempt_no=2)["last"]["damage"], 0)
         self.assertEqual(self.hit(self.puzzle(), hinted=True)["last"]["damage"], 4)
 
     def test_wrong_move_lets_foe_hit(self):

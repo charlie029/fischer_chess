@@ -1570,8 +1570,9 @@ function updateBattle(b) {
     const last = b.last || {};
     const img = document.getElementById(last.by === 'me' ? 'bt-foe-img' : 'bt-me-img');
     if (img) { img.classList.remove('bt-shake', 'bt-crit'); void img.offsetWidth;
-               img.classList.add(last.kind === 'crit' ? 'bt-crit' : 'bt-shake'); }
-    if (last.by === 'me' && last.kind === 'crit') chatMsg(`💥 Critical hit for ${last.damage}!`, 'ok');
+               if (last.kind !== 'retry') img.classList.add(last.kind === 'crit' ? 'bt-crit' : 'bt-shake'); }
+    if (last.by === 'me' && last.kind === 'retry') chatMsg('➖ Solved after a wrong move: no damage. Get it on the first try to strike!', 'sys');
+    else if (last.by === 'me' && last.kind === 'crit') chatMsg(`💥 Critical hit for ${last.damage}!`, 'ok');
     else if (last.by === 'me') chatMsg(`⚔️ ${b.me.name} hits for ${last.damage}${last.super ? ' (super effective!)' : ''}.`, 'ok');
     else if (last.by === 'foe') chatMsg(`💢 ${b.foe.name} hits back for ${last.damage}. Slow down and look again!`, 'err');
     return;
