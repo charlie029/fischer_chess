@@ -4,10 +4,16 @@ from datetime import date, timedelta
 
 # Badge definitions: (tier, threshold, name, image_url)
 # mystery_from: tiers >= this are hidden until earned
-# These tiers' photos did not match their names (the Maradona file is a copy of Bergkamp's), so they
-# show a plain football until the right pictures are added. To fix one, put the new file in
-# static/badges/ and replace PLACEHOLDER on that tier with its "/static/badges/<name>.jpg" path.
+# These tiers use a photo from static/badges/<name>.jpg when that file exists, and a plain football
+# until then. To fix a photo, replace the file (same lowercase name) and restart the server.
+import os
+
 PLACEHOLDER = "⚽"
+_BADGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "badges")
+
+
+def photo(name):
+    return f"/static/badges/{name}.jpg" if os.path.isfile(os.path.join(_BADGE_DIR, f"{name}.jpg")) else PLACEHOLDER
 
 BADGE_CONFIG = {
     "first_try_streak": {
@@ -37,23 +43,23 @@ BADGE_CONFIG = {
         "desc": "Solve at least 1 puzzle on consecutive days",
         "mystery_from": 8,
         "tiers": [
-            (1, 1, "Rice", PLACEHOLDER),
-            (2, 2, "Foden", PLACEHOLDER),
-            (3, 3, "Martinelli", PLACEHOLDER),
-            (4, 4, "Mount", PLACEHOLDER),
-            (5, 5, "Trent", PLACEHOLDER),
-            (6, 6, "Bellingham", PLACEHOLDER),
-            (7, 7, "Messi", "/static/badges/messi.jpg"),
-            (8, 10, "Rashford", "/static/badges/rashford.jpg"),
-            (9, 14, "Ronaldo", "/static/badges/ronaldo.jpg"),
-            (10, 21, "Hazard", "/static/badges/hazard.jpg"),
-            (11, 30, "Lampard", "/static/badges/lampard.jpg"),
-            (12, 45, "Gerrard", "/static/badges/gerrard.jpg"),
-            (13, 60, "Rooney", "/static/badges/rooney.jpg"),
-            (14, 90, "Scholes", "/static/badges/scholes.jpg"),
-            (15, 120, "Zidane", "/static/badges/zidane.jpg"),
-            (16, 180, "Maradona", PLACEHOLDER),
-            (17, 365, "Pelé", "/static/badges/pele.jpg"),
+            (1, 1, "Bowen", photo("Bowen")),
+            (2, 2, "Nelson", photo("Nelson")),
+            (3, 3, "Sancho", photo("Sancho")),
+            (4, 4, "Sterling", photo("Sterling")),
+            (5, 5, "Pulisic", photo("Pulisic")),
+            (6, 6, "Havertz", photo("Havertz")),
+            (7, 7, "Messi", photo("messi")),
+            (8, 10, "Leno", photo("leno")),
+            (9, 14, "Ronaldo", photo("ronaldo")),
+            (10, 21, "Lacazette", photo("Lacazette")),
+            (11, 30, "Núñez", photo("Nunez")),
+            (12, 45, "Dias", photo("Dias")),
+            (13, 60, "Ramsey", photo("Ramsey")),
+            (14, 90, "Özil", photo("ozil")),
+            (15, 120, "Zidane", photo("zidane")),
+            (16, 180, "CR", photo("CR")),
+            (17, 365, "Pelé", photo("pele")),
         ],
     },
     "comeback_kid": {
@@ -85,9 +91,9 @@ BADGE_CONFIG = {
             (5, 200, "De Bruyne", "/static/badges/de_bruyne.jpg"),
             (6, 300, "Son", "/static/badges/son.jpg"),
             (7, 500, "Van Dijk", "/static/badges/van_dijk.jpg"),
-            (8, 750, "Thierry Henry", "/static/badges/henry.jpg"),
-            (9, 1000, "Bergkamp", "/static/badges/bergkamp.jpg"),
-            (10, 2000, "Shearer", "/static/badges/shearer.jpg"),
+            (8, 750, "Vardy", photo("Vardy")),
+            (9, 1000, "Papastathopoulos", photo("Papastathopoulos")),
+            (10, 2000, "Shearer", photo("shearer")),
         ],
     },
     "perfectionist": {
