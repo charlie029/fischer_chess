@@ -100,6 +100,110 @@ def init_db():
         UNIQUE(user_id, puzzle_id)
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pokedex_user ON pokedex_catches(user_id)")
+    # Cards can be traded, so user_id is the current OWNER. caught_by is the player who
+    # originally caught it: it keeps "one catch per puzzle" tied to the catcher, so trading a
+    # card away and re-solving the puzzle doesn't catch another one.
+    catch_cols = [r[1] for r in conn.execute("PRAGMA table_info(pokedex_catches)").fetchall()]
+    if "caught_by" not in catch_cols:
+        conn.execute("ALTER TABLE pokedex_catches ADD COLUMN caught_by INTEGER")
+    conn.execute("UPDATE pokedex_catches SET caught_by = user_id WHERE caught_by IS NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_pokedex_caught_by ON pokedex_catches(caught_by, puzzle_id)")
+
+    # Card trades between players. Each trade lists the Pokémon each side gives in
+    # trade_items (side 'give' = proposer gives, 'get' = proposer receives). No 'get' items
+    # means a gift. Cards are not locked while pending; ownership is re-checked on accept.
+    conn.execute("""CREATE TABLE IF NOT EXISTS trades (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        proposer_id INTEGER NOT NULL,
+        responder_id INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',   -- pending, accepted, declined, cancelled, expired
+        note TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        resolved_at TIMESTAMP,
+        FOREIGN KEY (proposer_id) REFERENCES users(id),
+        FOREIGN KEY (responder_id) REFERENCES users(id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS trade_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        trade_id INTEGER NOT NULL,
+        side TEXT NOT NULL CHECK (side IN ('give', 'get')),
+        pokemon_id INTEGER NOT NULL,
+        catch_id INTEGER,                          -- the card actually moved, filled on accept
+        FOREIGN KEY (trade_id) REFERENCES trades(id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_trades_proposer ON trades(proposer_id, status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_trades_responder ON trades(responder_id, status)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_trade_items_trade ON trade_items(trade_id)")
+
+    # Battle puzzles (see lichess_puzzles.py): a rated sample of the CC0 Lichess puzzle database.
+    conn.execute("""CREATE TABLE IF NOT EXISTS lichess_puzzles (
+        id TEXT PRIMARY KEY,
+        fen TEXT NOT NULL,
+        moves TEXT NOT NULL,
+        rating INTEGER NOT NULL,
+        popularity INTEGER,
+        themes TEXT
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_lichess_rating ON lichess_puzzles(rating)")
+    lp_cols = [r[1] for r in conn.execute("PRAGMA table_info(lichess_puzzles)").fetchall()]
+    for col in ("game_url", "openings"):   # added later: link to the source game, opening tags
+        if col not in lp_cols:
+            conn.execute(f"ALTER TABLE lichess_puzzles ADD COLUMN {col} TEXT")
+    conn.execute("""CREATE TABLE IF NOT EXISTS lichess_games (
+        id TEXT PRIMARY KEY,
+        summary TEXT NOT NULL,
+        fetched_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )""")
+    puzzle_cols = [r[1] for r in conn.execute("PRAGMA table_info(puzzles)").fetchall()]
+    if "lichess_id" not in puzzle_cols:
+        conn.execute("ALTER TABLE puzzles ADD COLUMN lichess_id TEXT")
+
+    # Partner Pokémon (see partner.py). XP is kept per species so swapping partners never
+    # loses growth. The log makes XP once-per-puzzle.
+    conn.execute("""CREATE TABLE IF NOT EXISTS partner_active (
+        user_id INTEGER PRIMARY KEY,
+        pokemon_id INTEGER NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS partner_xp (
+        user_id INTEGER NOT NULL,
+        pokemon_id INTEGER NOT NULL,
+        xp INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, pokemon_id)
+    )""")
+    # Growth comes from food dropped by beaten battle opponents. Per-tactic points feed the
+    # strength radar; whatever XP isn't in a tactic row (old XP, general food) is "General".
+    conn.execute("""CREATE TABLE IF NOT EXISTS partner_tactic_xp (
+        user_id INTEGER NOT NULL,
+        pokemon_id INTEGER NOT NULL,
+        tactic TEXT NOT NULL,
+        points INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, pokemon_id, tactic)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS partner_food (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        battle_id INTEGER,
+        tactic TEXT NOT NULL,
+        points INTEGER NOT NULL,
+        day TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        eaten_at TIMESTAMP,
+        pokemon_id INTEGER
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_food_user ON partner_food(user_id, eaten_at)")
+
+    # Puzzle battles vs a computer trainer (see battle.py). state is the JSON battle snapshot.
+    conn.execute("""CREATE TABLE IF NOT EXISTS battles (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        pokemon_id INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',     -- active, won, lost, fled
+        state TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        ended_at TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_battles_user ON battles(user_id, status)")
 
     # Daily egg: one per user per local day (YYYY-MM-DD), hatched by the day's first solve.
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_eggs (
@@ -137,10 +241,28 @@ def init_db():
     if "kotov" not in att_cols:
         conn.execute("ALTER TABLE puzzle_attempts ADD COLUMN kotov INTEGER NOT NULL DEFAULT 0")
 
+    # ChessTempo long-think claims (see chesstempo.py): the kid reports a 10+ minute solve,
+    # a parent approves it, and approval hatches a Pokémon (catch_id / pokemon_id).
+    conn.execute("""CREATE TABLE IF NOT EXISTS chesstempo_claims (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        problem_id TEXT NOT NULL,
+        think_secs INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',   -- pending, approved, declined
+        catch_id INTEGER,
+        pokemon_id INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        resolved_at TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id),
+        UNIQUE(user_id, problem_id)
+    )""")
+
     # Migration: add lichess_username to users table
     user_cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
     if "lichess_username" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN lichess_username TEXT")
+    if "chesstempo_username" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN chesstempo_username TEXT")
 
     # Migration: add lichess_id to games table
     game_cols = [r[1] for r in conn.execute("PRAGMA table_info(games)").fetchall()]
@@ -219,8 +341,17 @@ def delete_user(username):
         conn.execute("DELETE FROM games WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM badges WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM pokedex_catches WHERE user_id = ?", (user["id"],))
+        conn.execute("""DELETE FROM trade_items WHERE trade_id IN
+                        (SELECT id FROM trades WHERE proposer_id = ? OR responder_id = ?)""",
+                     (user["id"], user["id"]))
+        conn.execute("DELETE FROM trades WHERE proposer_id = ? OR responder_id = ?",
+                     (user["id"], user["id"]))
+        conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
+        for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food"):
+            conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))
+        conn.execute("DELETE FROM chesstempo_claims WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
         conn.commit()
         return True
@@ -400,7 +531,13 @@ def record_attempt(puzzle_id, attempt):
     conn = get_db()
     try:
         bonus = _insert_attempt(conn, puzzle_id, attempt)
+        from battle import on_attempt
+        bonus["battle"] = on_attempt(conn, puzzle_id, attempt, bonus["deep_think"])
         conn.commit()
+        if bonus["battle"] and bonus["battle"]["status"] == "won":
+            from badges import check_badges  # the win's bonus catch can complete a Pokédex badge
+            uid = conn.execute("SELECT user_id FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()[0]
+            bonus["new_badges"] = check_badges(conn, uid)
         return bonus
     finally:
         conn.close()
@@ -468,6 +605,21 @@ def update_puzzle_status(puzzle_id, status, attempt=None):
     from pokedex import catch_for_puzzle, hatch_daily_egg
     conn = get_db()
     try:
+        prev = conn.execute("SELECT status FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
+        if prev is not None and prev[0] == "battle":
+            # A Lichess battle puzzle only ever deals battle damage. It never changes status,
+            # so it can't count as a solve for badges, streaks, catches or partner XP.
+            bonus = {"new_badges": [], "caught": None, "egg": None, "battle": None,
+                     **_NO_BONUS}
+            if status in ("solved_first_try", "solved_retry") and attempt:
+                bonus.update(_insert_attempt(conn, puzzle_id, attempt))
+                from battle import on_attempt
+                bonus["battle"] = on_attempt(conn, puzzle_id, attempt, bonus["deep_think"])
+                conn.commit()
+                if bonus["battle"] and bonus["battle"]["status"] == "won":
+                    uid = conn.execute("SELECT user_id FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()[0]
+                    bonus["new_badges"] = check_badges(conn, uid)
+            return bonus
         if status in ("solved_first_try", "solved_retry"):
             # A retry solve of a puzzle that was already solved_retry is its one comeback: done.
             prev = conn.execute("SELECT status FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
@@ -477,8 +629,10 @@ def update_puzzle_status(puzzle_id, status, attempt=None):
         else:
             conn.execute("UPDATE puzzles SET status = ? WHERE id = ?", (status, puzzle_id))
         bonus = _insert_attempt(conn, puzzle_id, attempt) if attempt else dict(_NO_BONUS)
+        from battle import on_attempt
+        battle_state = on_attempt(conn, puzzle_id, attempt, bonus["deep_think"]) if attempt else None
         conn.commit()
-        result = {"new_badges": [], "caught": None, "egg": None, **bonus}
+        result = {"new_badges": [], "caught": None, "egg": None, **bonus, "battle": battle_state}
         if status in ("solved_first_try", "solved_retry"):
             row = conn.execute("SELECT user_id FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
             if row:
@@ -504,12 +658,12 @@ def get_user_stats(user_id):
             SELECT COUNT(*) as total_puzzles,
                    AVG(drop_cp) as avg_drop,
                    COUNT(DISTINCT game_id) as games_with_blunders
-            FROM puzzles WHERE user_id = ?
+            FROM puzzles WHERE user_id = ? AND status != 'battle'
         """, (user_id,)).fetchone()
 
         tactics_rows = conn.execute("""
             SELECT tactics, COUNT(*) as cnt FROM puzzles 
-            WHERE user_id = ? AND tactics IS NOT NULL
+            WHERE user_id = ? AND tactics IS NOT NULL AND status != 'battle'
             GROUP BY tactics ORDER BY cnt DESC
         """, (user_id,)).fetchall()
 

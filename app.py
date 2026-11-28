@@ -8,6 +8,7 @@ import chess.engine
 from flask import Flask, render_template, jsonify, request
 from stats import generate_stats_for_file, analyze_puzzle_tactics, build_player_stats, STATS_DIR
 import db
+import puzzle_filters
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('FISCHER_SECRET_KEY', 'change-me-in-production-' + str(os.getpid()))
@@ -604,7 +605,7 @@ def api_db_update_puzzle_status(puzzle_id):
     result = db.update_puzzle_status(puzzle_id, status, attempt)
     return jsonify({"ok": True, "new_badges": result["new_badges"] or [], "caught": result["caught"],
                     "egg": result["egg"], "deep_think": result["deep_think"],
-                    "kotov": result["kotov"]})
+                    "kotov": result["kotov"], "battle": result.get("battle")})
 
 
 @app.route("/api/db/puzzles/<int:puzzle_id>/attempt", methods=["POST"])
@@ -651,6 +652,363 @@ def api_db_user_pokedex(username):
     conn = db.get_db()
     try:
         return jsonify(get_pokedex(conn, user["id"]))
+    finally:
+        conn.close()
+
+
+# --- Pokémon card trading (see trading.py) ---
+
+def _trade_call(fn, *args):
+    """Run a trading action and map TradeError to a 400 the page can show."""
+    from trading import TradeError
+    conn = db.get_db()
+    try:
+        result = fn(conn, *args)
+        conn.commit()
+        return result, None
+    except TradeError as e:
+        conn.rollback()
+        return None, (jsonify({"error": str(e)}), 400)
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/cards", methods=["GET"])
+def api_db_user_cards(username):
+    from trading import tradeable_cards
+    result, err = _trade_call(tradeable_cards, username)
+    return err or jsonify({"cards": result})
+
+
+@app.route("/api/db/users/<username>/trades", methods=["GET"])
+def api_db_user_trades(username):
+    from trading import list_trades
+    result, err = _trade_call(list_trades, username)
+    return err or jsonify(result)
+
+
+@app.route("/api/db/users/<username>/trades", methods=["POST"])
+def api_db_user_propose_trade(username):
+    from trading import propose_trade
+    body = request.get_json(silent=True) or {}
+    result, err = _trade_call(propose_trade, username, str(body.get("to", "")),
+                              body.get("give"), body.get("get"), body.get("note"))
+    return err or (jsonify({"trade_id": result}), 201)
+
+
+@app.route("/api/db/users/<username>/trades/<int:trade_id>/<action>", methods=["POST"])
+def api_db_user_trade_action(username, trade_id, action):
+    from trading import accept_trade, decline_trade, cancel_trade
+    fn = {"accept": accept_trade, "decline": decline_trade, "cancel": cancel_trade}.get(action)
+    if not fn:
+        return jsonify({"error": "Unknown action"}), 404
+    result, err = _trade_call(fn, trade_id, username)
+    if err:
+        return err
+    result = result or {"status": {"decline": "declined", "cancel": "cancelled"}[action]}
+    if result.get("status") == "accepted":
+        # New species can complete Pokédex badges for either player.
+        from badges import check_badges
+        conn = db.get_db()
+        try:
+            t = conn.execute("""SELECT p.id AS pid, p.username AS pname, r.id AS rid, r.username AS rname
+                                FROM trades t JOIN users p ON p.id = t.proposer_id
+                                JOIN users r ON r.id = t.responder_id WHERE t.id = ?""",
+                             (trade_id,)).fetchone()
+            # {username: [badge, ...]} for anyone who just earned something.
+            result["new_badges"] = {}
+            for uid, name in ((t["pid"], t["pname"]), (t["rid"], t["rname"])):
+                earned = check_badges(conn, uid) or []
+                if earned:
+                    result["new_badges"][name] = earned
+        finally:
+            conn.close()
+    return jsonify(result)
+
+
+# --- Partner Pokémon (see partner.py) ---
+
+@app.route("/api/db/users/<username>/partner", methods=["GET"])
+def api_db_user_partner(username):
+    from partner import get_partner, candidates, bag
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        return jsonify({"partner": get_partner(conn, user["id"]), "candidates": candidates(conn, user["id"]),
+                        "food": bag(conn, user["id"])})
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/partner/feed", methods=["POST"])
+def api_db_user_partner_feed(username):
+    """The partner eats one food from the bag."""
+    from partner import feed, PartnerError
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    conn = db.get_db()
+    try:
+        result = feed(conn, user["id"], body.get("food_id"))
+        conn.commit()
+        return jsonify(result)
+    except PartnerError as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/partner", methods=["PUT"])
+def api_db_user_partner_set(username):
+    from partner import set_partner, PartnerError
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    conn = db.get_db()
+    try:
+        state = set_partner(conn, user["id"], body.get("pokemon_id"))
+        conn.commit()
+        return jsonify({"partner": state})
+    except PartnerError as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+# --- Card battles vs a computer trainer (see battle.py) ---
+
+def _battle_user(username):
+    user = db.get_user(username)
+    return user["id"] if user else None
+
+
+@app.route("/api/db/users/<username>/battle", methods=["GET"])
+def api_db_user_battle(username):
+    import lichess_puzzles
+    import puzzle_filters
+    from battle import active_battle, record, partner_fighter
+    from partner import get_partner
+    uid = _battle_user(username)
+    if uid is None:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        pm = get_partner(conn, uid)
+        return jsonify({"battle": active_battle(conn, uid), "partner": pm,
+                        "fighter": partner_fighter(pm) if pm else None,
+                        "record": record(conn, uid),
+                        "puzzles_installed": lichess_puzzles.count(conn),
+                        "filter_options": dict(puzzle_filters.options(), default_min_elo=puzzle_filters.DEFAULT_MIN_ELO),
+                        "weak_spots": puzzle_filters.weak_spots(conn, uid)})
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/battle", methods=["POST"])
+def api_db_user_battle_start(username):
+    import lichess_puzzles
+    from battle import start_battle, BattleError
+    uid = _battle_user(username)
+    if uid is None:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    conn = db.get_db()
+    try:
+        if not lichess_puzzles.count(conn):
+            return jsonify({"error": "No battle puzzles are installed yet. A parent can run "
+                                     "import_lichess_puzzles.py to add them."}), 400
+        st = start_battle(conn, uid, filters=body.get("filters"))
+        conn.commit()
+        return jsonify({"battle": st}), 201
+    except BattleError as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/battle/puzzle", methods=["POST"])
+def api_db_user_battle_puzzle(username):
+    """Hand out a Lichess puzzle near the battle's current level. Needs a battle in progress."""
+    import lichess_puzzles
+    from battle import active_battle, START_RATING
+    uid = _battle_user(username)
+    if uid is None:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        st = active_battle(conn, uid)
+        if not st:
+            return jsonify({"error": "Start a battle first."}), 400
+        try:
+            puzzle = lichess_puzzles.pick_puzzle(conn, uid, st.get("rating", START_RATING),
+                                                 filters=st.get("filters"))
+        except lichess_puzzles.PuzzleError as e:
+            return jsonify({"error": str(e)}), 400
+        conn.commit()
+        return jsonify({"puzzle": puzzle, "level": st.get("rating", START_RATING)})
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/battle/filter-count", methods=["POST"])
+def api_db_user_battle_filter_count(username):
+    """How many installed puzzles fit a set of filters, so the page can show it before the battle."""
+    import lichess_puzzles
+    import puzzle_filters
+    uid = _battle_user(username)
+    if uid is None:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    conn = db.get_db()
+    try:
+        try:
+            f = puzzle_filters.clean(body.get("filters"))
+        except puzzle_filters.FilterError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({"count": lichess_puzzles.count_matching(conn, uid, f),
+                        "total": lichess_puzzles.count(conn)})
+    finally:
+        conn.close()
+
+
+@app.route("/api/lichess/game/<game_id>", methods=["GET"])
+def api_lichess_game(game_id):
+    """Who played the game a battle puzzle came from. Fetched from Lichess once, then cached."""
+    import lichess_games
+    if not lichess_games.valid_id(game_id):
+        return jsonify({"error": "Bad game id"}), 400
+    conn = db.get_db()
+    try:
+        summary = lichess_games.get_summary(conn, game_id)
+    finally:
+        conn.close()
+    if summary is None:
+        return jsonify({"error": "Lichess game info isn't available right now."}), 502
+    return jsonify(summary)
+
+
+@app.route("/api/db/users/<username>/battle/flee", methods=["POST"])
+def api_db_user_battle_flee(username):
+    from battle import flee, BattleError
+    uid = _battle_user(username)
+    if uid is None:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        st = flee(conn, uid)
+        conn.commit()
+        return jsonify({"battle": st})
+    except BattleError as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+# --- ChessTempo long-think claims (see chesstempo.py) ---
+# Approving a claim hands out a reward, so it sits behind a parent PIN on top of the site
+# login. This is a kid-proof lock, not a security boundary: it fails closed (approvals off)
+# until FISCHER_PARENT_PIN is set on the server, and locks for a while after repeated misses.
+import hmac
+import threading
+import time
+
+PARENT_PIN = os.environ.get('FISCHER_PARENT_PIN', '')
+_PIN_MAX_MISSES = 5
+_PIN_LOCK_SECS = 10 * 60
+_pin_lock = threading.Lock()
+_pin_state = {"misses": 0, "locked_until": 0.0}
+
+
+def _check_parent_pin(pin):
+    """Return None if the PIN is right, else (error_json, status)."""
+    if not PARENT_PIN:
+        return jsonify({"error": "Parent approval is off. Set FISCHER_PARENT_PIN on the server."}), 503
+    with _pin_lock:
+        now = time.time()
+        if now < _pin_state["locked_until"]:
+            mins = int((_pin_state["locked_until"] - now) // 60) + 1
+            return jsonify({"error": f"Too many wrong PINs. Try again in {mins} min."}), 429
+        if hmac.compare_digest(str(pin or "").encode(), PARENT_PIN.encode()):
+            _pin_state["misses"] = 0
+            return None
+        _pin_state["misses"] += 1
+        if _pin_state["misses"] >= _PIN_MAX_MISSES:
+            _pin_state["misses"] = 0
+            _pin_state["locked_until"] = now + _PIN_LOCK_SECS
+        return jsonify({"error": "Wrong parent PIN."}), 403
+
+
+def _chesstempo_state(conn, user_id):
+    from chesstempo import list_claims, stats_url, MIN_THINK_SECS, MAX_THINK_SECS
+    ct_name = conn.execute("SELECT chesstempo_username FROM users WHERE id = ?", (user_id,)).fetchone()[0]
+    return {"chesstempo_username": ct_name, "stats_url": stats_url(ct_name),
+            "claims": list_claims(conn, user_id), "min_secs": MIN_THINK_SECS,
+            "max_secs": MAX_THINK_SECS, "approvals_enabled": bool(PARENT_PIN)}
+
+
+@app.route("/api/db/users/<username>/chesstempo", methods=["GET"])
+def api_db_user_chesstempo(username):
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        return jsonify(_chesstempo_state(conn, user["id"]))
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/chesstempo/claims", methods=["POST"])
+def api_db_user_chesstempo_claim(username):
+    from chesstempo import submit_claim, clean_username, ClaimError
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    conn = db.get_db()
+    try:
+        if "chesstempo_username" in body:
+            conn.execute("UPDATE users SET chesstempo_username = ? WHERE id = ?",
+                         (clean_username(body.get("chesstempo_username")), user["id"]))
+        submit_claim(conn, user["id"], body.get("problem_id"), body.get("think_secs"))
+        conn.commit()
+        return jsonify(_chesstempo_state(conn, user["id"])), 201
+    except ClaimError as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/chesstempo/claims/<int:claim_id>/<action>", methods=["POST"])
+def api_db_user_chesstempo_resolve(username, claim_id, action):
+    from chesstempo import approve_claim, decline_claim, ClaimError
+    from badges import check_badges
+    if action not in ("approve", "decline"):
+        return jsonify({"error": "Unknown action"}), 404
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    denied = _check_parent_pin((request.get_json(silent=True) or {}).get("pin"))
+    if denied:
+        return denied
+    conn = db.get_db()
+    try:
+        caught = None
+        if action == "approve":
+            caught = approve_claim(conn, claim_id, user["id"])
+        else:
+            decline_claim(conn, claim_id, user["id"])
+        conn.commit()
+        new_badges = check_badges(conn, user["id"]) if caught else []
+        return jsonify({**_chesstempo_state(conn, user["id"]), "caught": caught, "new_badges": new_badges})
+    except ClaimError as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 400
     finally:
         conn.close()
 

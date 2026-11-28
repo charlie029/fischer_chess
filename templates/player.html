@@ -34,6 +34,16 @@
   .dex-filter { padding: 4px 10px; font-size: 12px; }
   .dex-filter[aria-pressed="true"] { background: #e94560; border-color: #e94560; }
   #status { color: #888; font-size: .85em; margin-top: 8px; }
+  .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+  .trade-picker { display:grid; grid-template-columns:repeat(auto-fill,minmax(68px,1fr)); gap:6px; max-height:260px; overflow-y:auto; padding:2px; }
+  .trade-card { position:relative; background:#1a1a2e; border:2px solid #2a2a40; border-radius:8px; padding:2px; text-align:center; font-size:.65em; color:#e0e0e0; }
+  .trade-card[aria-pressed="true"] { border-color:#e94560; background:#2a1730; }
+  .trade-card img { width:48px; height:48px; image-rendering:pixelated; display:block; margin:0 auto; }
+  .trade-card .qty { position:absolute; top:1px; right:4px; color:#e94560; font-weight:bold; }
+  .trade-offer { background:#16213e; border-radius:10px; padding:12px; margin-bottom:10px; }
+  .trade-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .mini-card { display:inline-flex; flex-direction:column; align-items:center; font-size:.7em; width:60px; }
+  .mini-card img { width:40px; height:40px; image-rendering:pixelated; }
 </style>
 </head>
 <body>
@@ -57,6 +67,43 @@
   <h2>Think Time</h2>
   <p id="think-summary" style="color:#aaa;margin:-4px 0 12px;"></p>
   <div class="stats-grid" id="think-grid"></div>
+
+  <h2 id="chesstempo">ChessTempo Long Thinks</h2>
+  <div class="chart-wrap">
+    <p style="color:#aaa;font-size:.9em;margin-bottom:12px;">
+      Spent <b>10+ minutes</b> on a ChessTempo <b>Standard</b> tactics puzzle and solved it? Claim it here.
+      You get a 🥚 egg right away, and when a parent checks your ChessTempo stats and approves it, the egg hatches into a Pokémon.
+    </p>
+    <form id="ct-form" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+      <label style="display:flex;flex-direction:column;font-size:.8em;color:#aaa;gap:4px;">ChessTempo username
+        <input id="ct-user" maxlength="40" autocomplete="off" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;width:150px;">
+      </label>
+      <label style="display:flex;flex-direction:column;font-size:.8em;color:#aaa;gap:4px;">Problem #
+        <input id="ct-problem" inputmode="numeric" pattern="[0-9]*" maxlength="12" required style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;width:120px;">
+      </label>
+      <fieldset style="border:none;display:flex;flex-direction:column;font-size:.8em;color:#aaa;gap:4px;">
+        <legend style="margin-bottom:4px;">Time used (the "Used" column)</legend>
+        <span style="display:flex;gap:4px;align-items:center;">
+          <label for="ct-min" class="sr-only">Minutes</label>
+          <input id="ct-min" type="number" min="0" max="99" required placeholder="min" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;width:64px;">
+          :
+          <label for="ct-sec" class="sr-only">Seconds</label>
+          <input id="ct-sec" type="number" min="0" max="59" placeholder="sec" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;width:64px;">
+        </span>
+      </fieldset>
+      <button type="submit" style="background:#4ecca3;color:#1a1a2e;border:none;font-weight:bold;">🥚 Claim my long think</button>
+    </form>
+    <div id="ct-alert" role="status" aria-live="polite" style="font-size:.85em;margin-top:10px;min-height:1.2em;"></div>
+    <div id="ct-parent" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid #333;">
+      <div style="font-size:.85em;color:#aaa;margin-bottom:6px;">
+        <b>Parents:</b> check the claim on <a id="ct-stats-link" target="_blank" rel="noopener noreferrer">ChessTempo stats</a>
+        (Standard rating set, "Used" time, rating went up), then approve.
+      </div>
+      <label for="ct-pin" style="font-size:.8em;color:#aaa;">Parent PIN</label>
+      <input id="ct-pin" type="password" autocomplete="off" inputmode="numeric" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:4px;width:110px;margin-left:6px;">
+    </div>
+    <div id="ct-claims" style="margin-top:12px;"></div>
+  </div>
 
   <h2>Candidate Moves (Kotov)</h2>
   <p id="kotov-summary" style="color:#aaa;margin:-4px 0 12px;"></p>
@@ -97,17 +144,46 @@
     <div style="flex:1;background:#333;border-radius:4px;height:8px;max-width:240px;">
       <div id="dex-bar" style="width:0;background:#e94560;border-radius:4px;height:100%;transition:width .3s"></div>
     </div>
-    <span role="group" aria-label="Pokédex filter" style="display:flex;gap:6px;">
-      <button class="dex-filter" data-f="all" aria-pressed="true">All</button>
-      <button class="dex-filter" data-f="caught" aria-pressed="false">Caught</button>
-      <button class="dex-filter" data-f="missing" aria-pressed="false">Missing</button>
-    </span>
   </div>
   <div style="color:#888;font-size:.75em;margin-bottom:10px;">
     Every solved puzzle catches a Pokémon. Solve on the first try and solve harder tactics (forks, discovered attacks, checkmates) for better odds at
     <span style="color:#5aa9ff">rare</span> and <span style="color:#ffd700">legendary</span> ones.
   </div>
   <div id="dex-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-bottom:24px;"></div>
+
+  <h2 id="trades">Trade Cards</h2>
+  <div style="color:#888;font-size:.75em;margin-bottom:10px;">
+    Swap Pokémon cards with another player, or send one as a gift. You give away your newest copy and keep the first one you caught.
+  </div>
+  <div id="trade-alert" role="status" aria-live="polite" style="font-size:.85em;margin-bottom:8px;"></div>
+  <div id="trade-incoming"></div>
+  <div id="trade-outgoing"></div>
+  <div class="chart-wrap" id="trade-builder">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <label for="trade-partner" style="font-weight:bold;">New trade with</label>
+      <select id="trade-partner" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:4px;"></select>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+      <div>
+        <div style="color:#e94560;font-size:.85em;font-weight:bold;margin-bottom:6px;">You give <span id="give-count"></span></div>
+        <div id="give-picker" class="trade-picker"></div>
+      </div>
+      <div>
+        <div style="color:#e94560;font-size:.85em;font-weight:bold;margin-bottom:6px;">You get <span id="get-count"></span> <span style="color:#888;font-weight:normal">(pick none to send a gift)</span></div>
+        <div id="get-picker" class="trade-picker"></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
+      <label for="trade-note" class="sr-only">Message (optional)</label>
+      <input id="trade-note" maxlength="140" placeholder="Message (optional)" style="flex:1;min-width:180px;background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;">
+      <button id="trade-send" disabled>Send offer</button>
+    </div>
+    <div id="trade-warning" style="color:#ffb347;font-size:.8em;margin-top:6px;"></div>
+  </div>
+  <details style="margin-bottom:24px;">
+    <summary style="cursor:pointer;color:#888;font-size:.85em;">Trade history</summary>
+    <div id="trade-history" style="margin-top:8px;"></div>
+  </details>
 
   <h2>Worth a 2nd Look</h2>
   <div style="max-height:300px;overflow-y:auto;border:1px solid #333;border-radius:8px;">
@@ -149,9 +225,139 @@ async function loadAll() {
   renderGames(games);
   renderBadges(badgeData);
   loadPokedex();
+  loadTrades();
   loadThinkStats();
+  loadChessTempo();
   loadKotovStats();
 }
+
+// --- ChessTempo long-think claims ---
+const CT_RARITY = {common:'#aaaaaa', uncommon:'#4ecca3', rare:'#5aa9ff', legendary:'#ffd700'};
+let ctState = null;
+
+function ctAlert(msg, ok) {
+  const el = document.getElementById('ct-alert');
+  el.textContent = msg || '';
+  el.style.color = ok ? '#4ecca3' : '#ffb347';
+}
+
+function ctTime(secs) {
+  return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+}
+
+async function loadChessTempo() {
+  const r = await fetch(`/api/db/users/${USER}/chesstempo`);
+  if (!r.ok) return;
+  renderChessTempo(await r.json());
+}
+
+function renderChessTempo(s) {
+  ctState = s;
+  const userInput = document.getElementById('ct-user');
+  if (!userInput.value && s.chesstempo_username) userInput.value = s.chesstempo_username;
+  const pending = s.claims.filter(c => c.status === 'pending');
+  const parent = document.getElementById('ct-parent');
+  parent.style.display = pending.length ? '' : 'none';
+  const link = document.getElementById('ct-stats-link');
+  if (s.stats_url) link.href = s.stats_url; else link.removeAttribute('href');
+
+  const box = document.getElementById('ct-claims');
+  box.innerHTML = '';
+  if (!s.claims.length) {
+    box.innerHTML = '<div style="color:#666;font-size:.85em;">No long-think claims yet.</div>';
+    return;
+  }
+  for (const c of s.claims) {
+    const row = document.createElement('div');
+    row.className = 'trade-row';
+    row.style.cssText = 'background:#1a1a2e;border-radius:8px;padding:8px 10px;justify-content:space-between;';
+    const left = document.createElement('div');
+    left.style.cssText = 'display:flex;gap:10px;align-items:center;';
+    if (c.status === 'approved' && c.pokemon) {
+      const img = document.createElement('img');
+      img.src = c.pokemon.image; img.alt = c.pokemon.name;
+      img.style.cssText = 'width:40px;height:40px;image-rendering:pixelated;';
+      left.appendChild(img);
+    } else {
+      const egg = document.createElement('span');
+      egg.textContent = c.status === 'pending' ? '🥚' : '🚫';
+      egg.style.fontSize = '1.6em';
+      egg.setAttribute('aria-hidden', 'true');
+      left.appendChild(egg);
+    }
+    const text = document.createElement('div');
+    text.style.fontSize = '.85em';
+    const title = document.createElement('div');
+    title.style.fontWeight = 'bold';
+    title.textContent = `Problem #${c.problem_id} · 🧠 ${ctTime(c.think_secs)}`;
+    const sub = document.createElement('div');
+    sub.style.color = '#888';
+    if (c.status === 'pending') sub.textContent = 'Waiting for a parent to approve…';
+    else if (c.status === 'declined') sub.textContent = 'Not approved. Fix the time and claim it again.';
+    else if (c.pokemon) {
+      sub.textContent = `Hatched: ${c.pokemon.name} (${c.pokemon.rarity})`;
+      sub.style.color = CT_RARITY[c.pokemon.rarity] || '#888';
+    }
+    text.append(title, sub);
+    left.appendChild(text);
+    row.appendChild(left);
+    if (c.status === 'pending') {
+      const btns = document.createElement('div');
+      btns.style.cssText = 'display:flex;gap:6px;';
+      const ok = document.createElement('button');
+      ok.textContent = '✅ Approve';
+      ok.disabled = !s.approvals_enabled;
+      ok.title = s.approvals_enabled ? '' : 'Parent approval is off on this server';
+      ok.addEventListener('click', () => resolveClaim(c.id, 'approve'));
+      const no = document.createElement('button');
+      no.textContent = 'Not this time';
+      no.disabled = !s.approvals_enabled;
+      no.addEventListener('click', () => resolveClaim(c.id, 'decline'));
+      btns.append(ok, no);
+      row.appendChild(btns);
+    }
+    box.appendChild(row);
+  }
+}
+
+async function resolveClaim(id, action) {
+  const pin = document.getElementById('ct-pin').value;
+  if (!pin) { ctAlert('Enter the parent PIN first.'); document.getElementById('ct-pin').focus(); return; }
+  const r = await fetch(`/api/db/users/${USER}/chesstempo/claims/${id}/${action}`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pin}),
+  });
+  const data = await r.json();
+  if (!r.ok) { ctAlert(data.error || 'Something went wrong.'); return; }
+  document.getElementById('ct-pin').value = '';
+  renderChessTempo(data);
+  if (data.caught) {
+    const c = data.caught;
+    ctAlert(`🐣 The egg hatched: ${c.name}${c.new ? ' (new!)' : ''}! Great patience.`, true);
+    loadPokedex();
+    fetch(`/api/db/users/${USER}/badges`).then(r => r.json()).then(renderBadges);
+  } else {
+    ctAlert('Claim declined.', true);
+  }
+}
+
+document.getElementById('ct-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const mins = parseInt(document.getElementById('ct-min').value || '0', 10);
+  const secs = parseInt(document.getElementById('ct-sec').value || '0', 10);
+  const r = await fetch(`/api/db/users/${USER}/chesstempo/claims`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      chesstempo_username: document.getElementById('ct-user').value,
+      problem_id: document.getElementById('ct-problem').value,
+      think_secs: mins * 60 + secs,
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) { ctAlert(data.error || 'Something went wrong.'); return; }
+  ['ct-problem', 'ct-min', 'ct-sec'].forEach(id => document.getElementById(id).value = '');
+  renderChessTempo(data);
+  ctAlert('🥚 Egg received! Ask a parent to check it and approve.', true);
+});
 
 // Did the winning move make the candidate list, and when it did, was it picked?
 async function loadKotovStats() {
@@ -200,7 +406,7 @@ async function loadThinkStats() {
 }
 
 const DEX_COLORS = {common:'#aaaaaa', uncommon:'#4ecca3', rare:'#5aa9ff', legendary:'#ffd700'};
-let dexData = null, dexFilter = 'all';
+let dexData = null;
 
 async function loadPokedex() {
   dexData = await fetch(`/api/db/users/${USER}/pokedex`).then(r => r.json());
@@ -212,8 +418,8 @@ function renderPokedex() {
   document.getElementById('dex-summary').textContent =
     `${dexData.unique} / ${dexData.total} caught · ${dexData.total_caught} total catches`;
   document.getElementById('dex-bar').style.width = `${Math.round(dexData.unique / dexData.total * 100)}%`;
-  const rows = dexData.entries.filter(e =>
-    dexFilter === 'all' || (dexFilter === 'caught' ? e.count > 0 : e.count === 0));
+  // Only what has been caught: no empty slots or silhouettes. Ordered by Pokédex number.
+  const rows = dexData.entries.filter(e => e.count > 0);
   document.getElementById('dex-grid').innerHTML = rows.map(e => {
     const has = e.count > 0;
     const num = '#' + String(e.id).padStart(3, '0');
@@ -227,14 +433,161 @@ function renderPokedex() {
       ${img}
       <div style="font-size:.65em;color:${has ? '#e0e0e0' : '#555'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${has ? e.name : '???'}</div>
     </div>`;
-  }).join('') || '<p style="color:#666">Nothing here yet.</p>';
+  }).join('') || '<p style="color:#666">No Pokémon caught yet. Solve puzzles and win battles to catch some!</p>';
 }
 
-document.querySelectorAll('.dex-filter').forEach(b => b.addEventListener('click', () => {
-  dexFilter = b.dataset.f;
-  document.querySelectorAll('.dex-filter').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  renderPokedex();
-}));
+
+// --- Trade Cards -------------------------------------------------------------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tradeApi = (path, opts) => fetch(`/api/db/users/${encodeURIComponent(USER)}${path}`, opts)
+  .then(async r => ({ok: r.ok, body: await r.json().catch(() => ({}))}));
+let myCards = [], theirCards = [], giveSel = new Set(), getSel = new Set(), tradeMax = 3;
+
+function miniCards(cards) {
+  if (!cards.length) return '<span style="color:#888;font-size:.8em">nothing (a gift)</span>';
+  return cards.map(c => `<span class="mini-card" title="${esc(c.name)} (${c.rarity})">
+    <img src="${c.image}" alt="" style="border-bottom:2px solid ${DEX_COLORS[c.rarity] || '#333'}">${esc(c.name)}</span>`).join('');
+}
+
+function tradeMsg(text, ok) {
+  const el = document.getElementById('trade-alert');
+  el.style.color = ok ? '#4ecca3' : '#ff6b6b';
+  el.textContent = text;
+}
+
+async function loadTrades() {
+  const [users, mine, trades] = await Promise.all([
+    fetch('/api/db/users').then(r => r.json()),
+    tradeApi('/cards'),
+    tradeApi('/trades'),
+  ]);
+  myCards = (mine.body.cards || []);
+  tradeMax = trades.body.max_per_side || 3;
+  const sel = document.getElementById('trade-partner');
+  const prev = sel.value;
+  const others = (users || []).map(u => u.username).filter(n => n !== USER);
+  sel.innerHTML = others.length
+    ? others.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')
+    : '<option value="">No other players yet</option>';
+  if (others.includes(prev)) sel.value = prev;
+  giveSel = new Set([...giveSel].filter(id => myCards.some(c => c.id === id)));
+  renderTradeLists(trades.body);
+  await loadPartnerCards();
+}
+
+async function loadPartnerCards() {
+  const partner = document.getElementById('trade-partner').value;
+  theirCards = [];
+  getSel = new Set();
+  if (partner) {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(partner)}/cards`).then(x => x.json());
+    theirCards = r.cards || [];
+  }
+  renderPickers();
+}
+
+function renderPicker(elId, cards, selected, emptyText) {
+  document.getElementById(elId).innerHTML = cards.length ? cards.map(c => `
+    <button type="button" class="trade-card" data-id="${c.id}" aria-pressed="${selected.has(c.id)}"
+      aria-label="${esc(c.name)}, ${c.rarity}, you have ${c.count}" title="${esc(c.name)} (${c.rarity}) ×${c.count}"
+      style="border-bottom-color:${DEX_COLORS[c.rarity] || '#333'}">
+      ${c.count > 1 ? `<span class="qty">×${c.count}</span>` : ''}
+      <img src="${c.image}" alt="" loading="lazy">${esc(c.name)}
+    </button>`).join('') : `<p style="color:#666;font-size:.8em">${emptyText}</p>`;
+}
+
+function renderPickers() {
+  renderPicker('give-picker', myCards, giveSel, 'No cards yet. Solve puzzles to catch some!');
+  renderPicker('get-picker', theirCards, getSel, 'They have no cards yet.');
+  document.getElementById('give-count').textContent = `(${giveSel.size}/${tradeMax})`;
+  document.getElementById('get-count').textContent = `(${getSel.size}/${tradeMax})`;
+  const lastCopies = myCards.filter(c => giveSel.has(c.id) && c.count === 1).map(c => c.name);
+  document.getElementById('trade-warning').textContent = lastCopies.length
+    ? `Heads up: ${lastCopies.join(', ')} ${lastCopies.length > 1 ? 'are' : 'is'} your only copy. It will leave your Pokédex.` : '';
+  document.getElementById('trade-send').disabled = !giveSel.size || !document.getElementById('trade-partner').value;
+}
+
+function bindPicker(elId, getSet) {
+  document.getElementById(elId).addEventListener('click', e => {
+    const btn = e.target.closest('.trade-card');
+    if (!btn) return;
+    const set = getSet(), id = Number(btn.dataset.id);
+    if (set.has(id)) set.delete(id);
+    else if (set.size < tradeMax) set.add(id);
+    else { tradeMsg(`You can pick up to ${tradeMax} cards each way.`, false); return; }
+    renderPickers();
+  });
+}
+bindPicker('give-picker', () => giveSel);
+bindPicker('get-picker', () => getSel);
+document.getElementById('trade-partner').addEventListener('change', loadPartnerCards);
+
+document.getElementById('trade-send').addEventListener('click', async () => {
+  const to = document.getElementById('trade-partner').value;
+  const btn = document.getElementById('trade-send');
+  btn.disabled = true;
+  const r = await tradeApi('/trades', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({to, give: [...giveSel], get: [...getSel], note: document.getElementById('trade-note').value})});
+  if (r.ok) {
+    tradeMsg(`Offer sent to ${to}! They can accept it from their player page.`, true);
+    giveSel = new Set(); getSel = new Set();
+    document.getElementById('trade-note').value = '';
+    await loadTrades();
+  } else {
+    tradeMsg(r.body.error || 'Could not send the offer.', false);
+    btn.disabled = false;
+  }
+});
+
+function renderTradeLists(t) {
+  const incoming = t.incoming || [], outgoing = t.outgoing || [], history = t.history || [];
+  document.getElementById('trade-incoming').innerHTML = incoming.map(x => `
+    <div class="trade-offer" style="border:2px solid #4ecca3">
+      <div><b>${esc(x.proposer)}</b> wants to trade with you${x.note ? `: <i>“${esc(x.note)}”</i>` : ''}</div>
+      <div class="trade-row"><span style="width:70px;color:#888;font-size:.8em">You get</span>${miniCards(x.give)}</div>
+      <div class="trade-row"><span style="width:70px;color:#888;font-size:.8em">You give</span>${miniCards(x.get)}</div>
+      ${x.ready ? '' : '<div style="color:#ffb347;font-size:.8em">Someone no longer has one of these cards, so this trade can’t happen.</div>'}
+      <div class="trade-row">
+        <button data-trade="${x.id}" data-act="accept" ${x.ready ? '' : 'disabled'} style="background:#4ecca3;color:#1a1a2e;border:none;font-weight:bold">Accept</button>
+        <button data-trade="${x.id}" data-act="decline">Decline</button>
+      </div>
+    </div>`).join('');
+  document.getElementById('trade-outgoing').innerHTML = outgoing.map(x => `
+    <div class="trade-offer">
+      <div>Waiting for <b>${esc(x.responder)}</b>${x.ready ? '' : ' <span style="color:#ffb347;font-size:.8em">(can’t complete: a card is gone)</span>'}</div>
+      <div class="trade-row"><span style="width:70px;color:#888;font-size:.8em">You give</span>${miniCards(x.give)}</div>
+      <div class="trade-row"><span style="width:70px;color:#888;font-size:.8em">You get</span>${miniCards(x.get)}</div>
+      <button data-trade="${x.id}" data-act="cancel">Cancel offer</button>
+    </div>`).join('');
+  const label = {accepted: '✅ traded', declined: '✋ declined', cancelled: '↩️ cancelled', expired: '⌛ expired'};
+  document.getElementById('trade-history').innerHTML = history.length ? history.map(x => {
+    const mine = x.proposer === USER;
+    return `<div class="trade-offer" style="font-size:.85em">
+      <div>${label[x.status] || esc(x.status)} · ${mine ? `you → <b>${esc(x.responder)}</b>` : `<b>${esc(x.proposer)}</b> → you`}
+        <span style="color:#666">${esc((x.resolved_at || x.created_at || '').slice(0, 10))}</span></div>
+      <div class="trade-row"><span style="width:70px;color:#888;font-size:.8em">${mine ? 'You gave' : 'You got'}</span>${miniCards(x.give)}</div>
+      <div class="trade-row"><span style="width:70px;color:#888;font-size:.8em">${mine ? 'You got' : 'You gave'}</span>${miniCards(x.get)}</div>
+    </div>`;
+  }).join('') : '<p style="color:#666;font-size:.85em">No trades yet.</p>';
+}
+
+document.getElementById('trades').parentElement.addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-trade]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  if (act === 'accept' && !confirm('Accept this trade? The cards will swap right away.')) return;
+  btn.disabled = true;
+  const r = await tradeApi(`/trades/${btn.dataset.trade}/${act}`, {method: 'POST'});
+  if (!r.ok) tradeMsg(r.body.error || 'Something went wrong.', false);
+  else if (r.body.status === 'accepted') {
+    const mine = (r.body.new_badges || {})[USER] || [];
+    tradeMsg('Trade complete! Your new cards are in your Pokédex.' +
+      (mine.length ? ` New badge: ${mine.map(b => b.name).join(', ')}!` : ''), true);
+    loadPokedex();
+  } else if (r.body.status === 'expired') tradeMsg(r.body.reason || 'This trade expired.', false);
+  else tradeMsg(act === 'cancel' ? 'Offer cancelled.' : 'Offer declined.', true);
+  await loadTrades();
+});
 
 function renderBadges(data) {
   const grid = document.getElementById('badges-grid');

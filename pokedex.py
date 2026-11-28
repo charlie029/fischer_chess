@@ -113,7 +113,7 @@ def catch_for_puzzle(conn, user_id, puzzle_id, first_try, bonus=0, deep_think=Fa
     Returns a dict describing the catch, or None if this puzzle already caught one.
     Caller commits.
     """
-    if conn.execute("SELECT 1 FROM pokedex_catches WHERE user_id = ? AND puzzle_id = ?",
+    if conn.execute("SELECT 1 FROM pokedex_catches WHERE caught_by = ? AND puzzle_id = ?",
                     (user_id, puzzle_id)).fetchone():
         return None
     row = conn.execute("SELECT tactics FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
@@ -121,8 +121,11 @@ def catch_for_puzzle(conn, user_id, puzzle_id, first_try, bonus=0, deep_think=Fa
     caught = {r[0] for r in conn.execute(
         "SELECT DISTINCT pokemon_id FROM pokedex_catches WHERE user_id = ?", (user_id,))}
     pid, rarity = roll(tactics, first_try, caught, bonus=bonus, deep_think=deep_think)
-    conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id) VALUES (?, ?, ?)",
-                 (user_id, pid, puzzle_id))
+    try:
+        conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id, caught_by) "
+                     "VALUES (?, ?, ?, ?)", (user_id, pid, puzzle_id, user_id))
+    except sqlite3.IntegrityError:
+        return None  # this owner already holds a card from this puzzle
     return {"id": pid, "name": NAMES[pid - 1], "rarity": rarity, "image": sprite(pid),
             "new": pid not in caught}
 
@@ -217,8 +220,8 @@ def hatch_daily_egg(conn, user_id, today=None, rng=random):
     except sqlite3.IntegrityError:
         return None  # another request hatched it a moment ago
     # puzzle_id NULL: an egg catch, not tied to a puzzle (NULLs don't collide on the unique key).
-    conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id) VALUES (?, ?, NULL)",
-                 (user_id, pid))
+    conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id, caught_by) "
+                 "VALUES (?, ?, NULL, ?)", (user_id, pid, user_id))
     return {"id": pid, "name": NAMES[pid - 1], "rarity": rarity, "image": sprite(pid),
             "new": pid not in caught, "streak": streak,
             "guaranteed": streak % EGG_GUARANTEE_EVERY == 0}

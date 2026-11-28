@@ -4,6 +4,11 @@ from datetime import date, timedelta
 
 # Badge definitions: (tier, threshold, name, image_url)
 # mystery_from: tiers >= this are hidden until earned
+# These tiers' photos did not match their names (the Maradona file is a copy of Bergkamp's), so they
+# show a plain football until the right pictures are added. To fix one, put the new file in
+# static/badges/ and replace PLACEHOLDER on that tier with its "/static/badges/<name>.jpg" path.
+PLACEHOLDER = "⚽"
+
 BADGE_CONFIG = {
     "first_try_streak": {
         "label": "First-Try Streak",
@@ -32,12 +37,12 @@ BADGE_CONFIG = {
         "desc": "Solve at least 1 puzzle on consecutive days",
         "mystery_from": 8,
         "tiers": [
-            (1, 1, "Rice", "/static/badges/rice.jpg"),
-            (2, 2, "Foden", "/static/badges/foden.jpg"),
-            (3, 3, "Martinelli", "/static/badges/martinelli.jpg"),
-            (4, 4, "Mount", "/static/badges/mount.jpg"),
-            (5, 5, "Trent", "/static/badges/trent.jpg"),
-            (6, 6, "Bellingham", "/static/badges/bellingham.jpg"),
+            (1, 1, "Rice", PLACEHOLDER),
+            (2, 2, "Foden", PLACEHOLDER),
+            (3, 3, "Martinelli", PLACEHOLDER),
+            (4, 4, "Mount", PLACEHOLDER),
+            (5, 5, "Trent", PLACEHOLDER),
+            (6, 6, "Bellingham", PLACEHOLDER),
             (7, 7, "Messi", "/static/badges/messi.jpg"),
             (8, 10, "Rashford", "/static/badges/rashford.jpg"),
             (9, 14, "Ronaldo", "/static/badges/ronaldo.jpg"),
@@ -47,7 +52,7 @@ BADGE_CONFIG = {
             (13, 60, "Rooney", "/static/badges/rooney.jpg"),
             (14, 90, "Scholes", "/static/badges/scholes.jpg"),
             (15, 120, "Zidane", "/static/badges/zidane.jpg"),
-            (16, 180, "Maradona", "/static/badges/maradona.jpg"),
+            (16, 180, "Maradona", PLACEHOLDER),
             (17, 365, "Pelé", "/static/badges/pele.jpg"),
         ],
     },
@@ -116,6 +121,16 @@ BADGE_CONFIG = {
             (1, 3, "Slowpoke", "/static/pokedex/79.png"),
             (2, 10, "Slowbro", "/static/pokedex/80.png"),
             (3, 25, "Snorlax", "/static/pokedex/143.png"),
+        ],
+    },
+    "marathon": {
+        "label": "Marathon Thinker",
+        "desc": "Think 10+ minutes on a ChessTempo puzzle and solve it (parent approved)",
+        "mystery_from": 3,
+        "tiers": [
+            (1, 1, "Geodude", "/static/pokedex/74.png"),
+            (2, 5, "Graveler", "/static/pokedex/75.png"),
+            (3, 15, "Golem", "/static/pokedex/76.png"),
         ],
     },
     "kotov": {
@@ -299,6 +314,13 @@ def check_badges(conn, user_id):
         if deep >= threshold:
             award("deep_thinker", tier, name, img)
 
+    # --- Marathon Thinker: parent-approved 10+ minute ChessTempo solves ---
+    from chesstempo import approved_count
+    marathon = approved_count(conn, user_id)
+    for tier, threshold, name, img in BADGES["marathon"]:
+        if marathon >= threshold:
+            award("marathon", tier, name, img)
+
     # --- Candidate Master: Kotov-method solves ---
     kotov = _kotov_count(conn, user_id)
     for tier, threshold, name, img in BADGES["kotov"]:
@@ -396,8 +418,10 @@ def get_progress(conn, user_id):
     """, (user_id,)).fetchall()
 
     from pokedex import unique_caught
+    from chesstempo import approved_count
 
     return {
+        "marathon": approved_count(conn, user_id),
         **_tactic_counts(conn, user_id),
         "pokedex": unique_caught(conn, user_id),
         "deep_thinker": _deep_think_count(conn, user_id),

@@ -215,6 +215,105 @@
     .anim-stage *, .anim-stage *::after, .anim-text, .mini-egg { animation:none !important; }
     .evo.new { filter:none; }
   }
+  /* Battle */
+  #battle-hud { background:#16213e; border:2px solid #8e5cd9; border-radius:12px; padding:10px 14px; margin:0 auto 14px; max-width:900px; }
+  .bt-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  .bt-side { display:flex; align-items:center; gap:10px; flex:1; min-width:220px; }
+  .bt-side.foe { justify-content:flex-end; text-align:right; }
+  .bt-side img { width:72px; height:72px; image-rendering:pixelated; }
+  .bt-name { font-weight:bold; }
+  .bt-sub { font-size:.75em; color:#aaa; }
+  .bt-hp { background:#333; border-radius:4px; height:10px; width:150px; overflow:hidden; margin-top:4px; }
+  .bt-hp > div { height:100%; transition:width .5s; }
+  .bt-vs { color:#e94560; font-weight:bold; font-size:1.3em; }
+  .bt-log { font-size:.85em; color:#e0e0e0; margin-top:8px; min-height:1.2em; }
+  .bt-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
+  .bt-shake { animation: bt-shake .45s; }
+  .bt-crit { animation: bt-shake .6s, bt-flash .6s; }
+  @keyframes bt-shake { 0%,100% { transform:translateX(0); } 20% { transform:translateX(-8px); } 40% { transform:translateX(8px); } 60% { transform:translateX(-5px); } 80% { transform:translateX(5px); } }
+  @keyframes bt-flash { 0%,100% { filter:none; } 30% { filter:brightness(2.2); } }
+  .bt-card { background:#1a1a2e; border:2px solid #2a2a40; border-radius:10px; padding:8px; text-align:center; color:#e0e0e0; cursor:pointer; font-size:.8em; }
+  .bt-card:hover, .bt-card:focus { border-color:#8e5cd9; background:#241a3a; }
+  .bt-card img { width:64px; height:64px; image-rendering:pixelated; display:block; margin:0 auto; }
+  @media (prefers-reduced-motion: reduce) {
+    .bt-shake, .bt-crit { animation:none !important; }
+    .bt-hp > div { transition:none; }
+  }
+  /* ---- Tabs ---- */
+  #tabs { display:none; justify-content:center; gap:6px; margin:0 auto 14px; }
+  #tabs button { background:#16213e; border:2px solid #2c3e66; color:#ccc; padding:8px 20px; border-radius:10px 10px 0 0; font-weight:bold; }
+  #tabs button[aria-selected="true"] { background:#0f3460; border-color:#4ecca3; color:#fff; }
+  #tabs button.battle-live::after { content:' ●'; color:#e94560; }
+  body[data-tab="battle"] .puzzles-only { display:none !important; }
+  #battle-panel { display:none; background:#16213e; border-radius:12px; padding:20px; max-width:760px; margin:0 auto 16px; }
+  /* ---- Food bag and the food drop ---- */
+  #pt-food { display:none; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; }
+  .pt-food-btn { background:#1a1a2e; border:2px solid #4a3a6a; border-radius:10px; padding:3px 8px; font-size:20px; cursor:pointer; color:#e0e0e0; }
+  .pt-food-btn span { font-size:11px; margin-left:3px; color:#ffd700; }
+  .pt-food-btn:hover, .pt-food-btn:focus-visible { border-color:#ffd700; background:#241a3a; }
+  .pt-food-btn.fresh { animation:food-pulse 1.1s ease-in-out 4; }
+  @keyframes food-pulse { 0%,100% { transform:scale(1); box-shadow:0 0 0 rgba(255,215,0,0); } 50% { transform:scale(1.2); box-shadow:0 0 14px rgba(255,215,0,.8); } }
+  .drop-stage { position:relative; width:220px; height:150px; margin:0 auto 6px; }
+  .drop-stage .foe { position:absolute; left:50%; bottom:10px; width:96px; height:96px; margin-left:-48px; image-rendering:pixelated; animation:foe-faint 1.4s ease-in forwards; }
+  .drop-stage .berry { position:absolute; left:50%; top:0; font-size:46px; margin-left:-23px; opacity:0; animation:berry-drop 1.5s cubic-bezier(.3,.9,.4,1) 1.1s forwards, berry-glow 1.2s ease-in-out 2.6s infinite alternate; }
+  .drop-stage .crumb { position:absolute; left:50%; bottom:40px; font-size:16px; opacity:0; animation:crumb 1.1s ease-out 1.1s forwards; }
+  @keyframes foe-faint { 0% { transform:none; opacity:1; filter:none; } 25% { transform:rotate(-8deg); } 55% { transform:rotate(10deg) scale(.95); filter:brightness(1.6); } 100% { transform:translateY(24px) scale(.2) rotate(40deg); opacity:0; } }
+  @keyframes berry-drop { 0% { transform:translateY(-10px) scale(.3); opacity:0; } 15% { opacity:1; } 55% { transform:translateY(88px) scale(1.1); } 70% { transform:translateY(62px) scale(1); } 85% { transform:translateY(88px) scale(1); } 100% { transform:translateY(80px) scale(1); opacity:1; } }
+  @keyframes berry-glow { from { filter:drop-shadow(0 0 2px #ffd700); } to { filter:drop-shadow(0 0 14px #ffd700); } }
+  @keyframes crumb { 0% { transform:translate(0,0); opacity:1; } 100% { transform:translate(var(--dx),-50px); opacity:0; } }
+  .pt-chomp { animation:pt-hop .5s ease-out 2; }
+  @media (prefers-reduced-motion: reduce) { .pt-food-btn.fresh, .drop-stage .foe, .drop-stage .berry, .drop-stage .crumb { animation:none !important; } .drop-stage .foe { opacity:.25; } .drop-stage .berry { opacity:1; top:70px; } }
+  /* ---- Partner Pokémon ---- */
+  #partner-card { display:none; flex-direction:column; align-items:center; gap:6px; margin-top:8px; font-size:.85em; color:#ccc; }
+  /* Dock: on wide screens the partner can sit in a fixed side panel so it stays in view beside the board. */
+  @media (min-width: 1100px) {
+    body.dock-left, body.dock-right { --dock-w: 236px; }
+    body.dock-left { padding-left: var(--dock-w); }
+    body.dock-right { padding-right: var(--dock-w); }
+    body.dock-left #partner-card, body.dock-right #partner-card { position:fixed; top:84px; width:220px; z-index:60; margin:0;
+      max-height:calc(100vh - 100px); overflow-y:auto; background:#10172b; border:1px solid #2c3e66; border-radius:12px; padding:8px; box-sizing:border-box; }
+    body.dock-left #partner-card { left:8px; }
+    body.dock-right #partner-card { right:8px; }
+    body.dock-left #pt-stage, body.dock-right #pt-stage { width:100%; }
+    body.dock-left #partner-card .pt-info, body.dock-right #partner-card .pt-info { flex-direction:column; gap:6px; }
+    body.dock-left #partner-card .pt-info > div, body.dock-right #partner-card .pt-info > div { text-align:center !important; }
+    body.dock-left #partner-card .pt-xp, body.dock-right #partner-card .pt-xp { width:100%; }
+    body.dock-left #partner-card .pt-info button, body.dock-right #partner-card .pt-info button { width:100%; }
+  }
+  #partner-card .pt-info { display:flex; align-items:center; gap:10px; justify-content:center; }
+  #pt-stage { position:relative; width:min(440px,92vw); height:104px; overflow:hidden; border-radius:12px;
+    background:linear-gradient(#1b2a4a 0 70%, #24402f 70% 100%); border:1px solid #2c3e66; }
+  #pt-stage::after { content:''; position:absolute; left:0; right:0; bottom:0; height:30%; background:repeating-linear-gradient(90deg, transparent 0 14px, rgba(255,255,255,.05) 14px 16px); pointer-events:none; }
+  #pt-sprite { position:absolute; bottom:12px; left:0; width:72px; height:72px; cursor:pointer; z-index:2;
+    transition:left 0s linear; transform-origin:50% 100%; -webkit-tap-highlight-color:transparent; }
+  #pt-flip { width:72px; height:72px; transition:transform .15s; }
+  #pt-sprite img { width:72px; height:72px; image-rendering:pixelated; display:block; transform-origin:50% 100%; transition:transform .15s; }
+  #pt-sprite:focus-visible { outline:2px solid #8e5cd9; outline-offset:2px; border-radius:8px; }
+  #pt-sprite.walk img { animation:pt-walk .42s ease-in-out infinite; }
+  #pt-sprite.idle img { animation:pt-breathe 2.4s ease-in-out infinite; }
+  #pt-sprite.hop img { animation:pt-hop .7s ease-out; }
+  #pt-sprite.cheer img { animation:pt-cheer .5s ease-out 3; }
+  #pt-sprite.huh img { animation:pt-huh .8s ease-in-out; }
+  #pt-sprite.sleep img { animation:pt-sleep 3.2s ease-in-out infinite; filter:brightness(.8); }
+  #pt-shadow { position:absolute; bottom:8px; width:46px; height:8px; border-radius:50%; background:rgba(0,0,0,.35); z-index:1; transition:left 0s linear; }
+  .pt-fx { position:absolute; z-index:3; pointer-events:none; font-size:18px; animation:pt-float 1.4s ease-out forwards; }
+  .pt-bubble { position:absolute; z-index:4; background:#fff; color:#222; border-radius:10px; padding:3px 9px; font-size:12px; white-space:nowrap; pointer-events:none; animation:pt-bubble 2.6s ease-out forwards; }
+  .pt-bubble::after { content:''; position:absolute; left:50%; bottom:-5px; margin-left:-5px; border:5px solid transparent; border-bottom:0; border-top-color:#fff; }
+  @keyframes pt-breathe { 0%,100% { transform:scale(1,1); } 50% { transform:scale(1.04,.96); } }
+  @keyframes pt-walk { 0%,100% { transform:translateY(0) rotate(-3deg); } 50% { transform:translateY(-7px) rotate(3deg); } }
+  @keyframes pt-cheer { 0% { transform:translateY(0) scale(1.05,.92); } 50% { transform:translateY(-26px) scale(.96,1.06); } 100% { transform:translateY(0) scale(1,1); } }
+  @keyframes pt-huh { 0%,100% { transform:rotate(0); } 20% { transform:rotate(-12deg); } 45% { transform:rotate(10deg); } 70% { transform:rotate(-6deg); } }
+  @keyframes pt-sleep { 0%,100% { transform:scale(1,.9) translateY(4px); } 50% { transform:scale(1.03,.86) translateY(5px); } }
+  @keyframes pt-float { 0% { opacity:0; transform:translateY(0) scale(.6); } 15% { opacity:1; } 100% { opacity:0; transform:translateY(-46px) scale(1.15); } }
+  @keyframes pt-bubble { 0% { opacity:0; transform:translateY(4px); } 12%,80% { opacity:1; transform:none; } 100% { opacity:0; } }
+  #partner-card .pt-xp { background:#333; border-radius:4px; height:8px; width:150px; overflow:hidden; margin-top:3px; }
+  #partner-card .pt-xp > div { height:100%; background:#8e5cd9; transition:width .6s; }
+  #partner-card .pt-gain { color:#ffd700; font-weight:bold; }
+  .pt-happy { animation:pt-hop .7s ease-out; }
+  @keyframes pt-hop { 0%,100% { transform:translateY(0); } 30% { transform:translateY(-14px); } 60% { transform:translateY(0); } 80% { transform:translateY(-5px); } }
+  .pt-evolve { animation:pt-evo 1.6s ease-in-out both; }
+  @keyframes pt-evo { 0%,100% { filter:none; } 20%,60% { filter:brightness(0) invert(1); } 40%,80% { filter:brightness(2); } }
+  @media (prefers-reduced-motion: reduce) { .pt-happy, .pt-evolve, #pt-sprite img { animation:none !important; } .pt-fx, .pt-bubble { animation-duration:.01s !important; } #partner-card .pt-xp > div { transition:none; } }
 </style>
 </head>
 <body>
@@ -225,6 +324,7 @@
       <span style="color:#4ecca3;font-weight:bold;font-size:1.1em;">👤 <span id="current-user-name"></span></span>
       <span id="streak-display" style="margin-left:16px;font-size:.95em;"></span>
       <div id="egg-widget" role="status" style="margin-top:6px;font-size:.85em;color:#ccc;"></div>
+      <div id="partner-card" role="region" aria-label="Partner Pokémon"></div>
       <a href="#" id="user-profile-link" style="margin-left:12px;color:#8bb4f0;">My Profile</a>
       <button id="sign-off-btn" style="margin-left:12px;background:#333;padding:4px 12px;font-size:.85em;">Sign Off</button>
     </div>
@@ -236,20 +336,24 @@
       <button id="user-create-btn" style="margin-left:8px;background:#0f3460;">+ New User</button>
     </div>
   </div>
-  <div id="profile-summary"></div>
+  <div id="tabs" role="tablist" aria-label="Sections">
+    <button id="tab-puzzles" role="tab" aria-selected="true">♟ Puzzles</button>
+    <button id="tab-battle" role="tab" aria-selected="false">⚔️ Puzzle Battle</button>
+  </div>
+  <div id="profile-summary" class="puzzles-only"></div>
   <div class="controls">
-    <button id="prev-btn" disabled>← Prev</button>
-    <span class="counter" id="counter"><input id="counter-input" type="number" min="1" value="0"> / <span id="counter-total">0</span></span>
-    <button id="next-btn" disabled>Next →</button>
+    <button id="prev-btn" class="puzzles-only" disabled>← Prev</button>
+    <span class="counter puzzles-only" id="counter"><input id="counter-input" type="number" min="1" value="0"> / <span id="counter-total">0</span></span>
+    <button id="next-btn" class="puzzles-only" disabled>Next →</button>
     <button id="hint-btn" disabled>Hint</button>
     <button id="cand-btn" aria-pressed="false" title="Kotov method: list candidate moves before you play">📝 Candidates</button>
     <button id="archive-btn" style="background:#2a1a1a;border-color:#e94560">Skip</button>
-    <button id="bookmark-btn" style="background:#0f3460" title="Save to Worth a 2nd Look">★</button>
+    <button id="bookmark-btn" class="puzzles-only" style="background:#0f3460" title="Save to Worth a 2nd Look">★</button>
     <button id="engine-btn">Engine</button>
-    <button id="stats-btn" style="background:#0f3460">Stats</button>
-    <button id="trends-btn" style="background:#0f3460">Trends</button>
-    <button id="import-chesscom-btn" style="background:#0f3460">Import from Chess.com</button>
-    <button id="import-local-btn" style="background:#0f3460">Import Local PGN</button>
+    <button id="stats-btn" class="puzzles-only" style="background:#0f3460">Stats</button>
+    <button id="trends-btn" class="puzzles-only" style="background:#0f3460">Trends</button>
+    <button id="import-chesscom-btn" class="puzzles-only" style="background:#0f3460">Import from Chess.com</button>
+    <button id="import-local-btn" class="puzzles-only" style="background:#0f3460">Import Local PGN</button>
   </div>
   <input type="file" id="pgn-file-input" accept=".pgn" style="display:none">
   <!-- Chess.com Import Modal -->
@@ -271,6 +375,68 @@
       </div>
     </div>
   </div>
+  <!-- Partner: strength radar -->
+  <div id="strength-modal" role="dialog" aria-modal="true" aria-labelledby="strength-title" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.7);z-index:200;justify-content:center;align-items:center;">
+    <div style="background:#16213e;border-radius:12px;padding:20px;width:min(480px,94vw);max-height:88vh;overflow-y:auto;">
+      <h3 id="strength-title" style="color:#8e5cd9;margin-bottom:8px;">📊 Strength by tactic</h3>
+      <div id="strength-body"></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px;"><button id="strength-close" style="background:#333;">Close</button></div>
+    </div>
+  </div>
+  <!-- Partner: picker -->
+  <div id="partner-modal" role="dialog" aria-modal="true" aria-labelledby="partner-modal-title" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.7);z-index:200;justify-content:center;align-items:center;">
+    <div style="background:#16213e;border-radius:12px;padding:24px;width:560px;max-width:92vw;max-height:80vh;overflow:auto;">
+      <h3 id="partner-modal-title" style="color:#8e5cd9;margin-bottom:6px;">🐾 Choose your partner</h3>
+      <div style="color:#888;font-size:.8em;margin-bottom:10px;">Your partner is the fighter in Puzzle Battles. It grows by eating food that beaten opponents drop, so win battles on the tactics you want it to master. Each Pokémon keeps its own growth, so you can switch any time.</div>
+      <div id="partner-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;"></div>
+      <div id="partner-modal-msg" role="status" aria-live="polite" style="color:#ff6b6b;font-size:.85em;margin-top:8px;"></div>
+      <div style="display:flex;justify-content:flex-end;margin-top:12px;"><button id="partner-cancel" style="background:#333;">Close</button></div>
+    </div>
+  </div>
+  <!-- Puzzle Battle: your fighter, puzzle filters and the start button -->
+  <div id="battle-panel" role="region" aria-labelledby="battle-modal-title">
+    <h3 id="battle-modal-title" style="color:#e94560;margin-bottom:4px;">⚔️ Puzzle Battle</h3>
+    <div id="battle-record" style="color:#888;font-size:.85em;margin-bottom:10px;"></div>
+    <div id="bt-fighter" style="margin-bottom:12px;"></div>
+    <details style="font-size:.8em;color:#ccc;margin-bottom:12px;">
+      <summary style="cursor:pointer;color:#8bb4f0;">How battles work</summary>
+      <ul style="margin:8px 0 0 18px;line-height:1.5;">
+        <li>Your partner Pokémon is the fighter. Puzzles come from the Lichess puzzle database, matched to your level. They get harder when you play well.</li>
+        <li>Every puzzle you solve is an attack. Every wrong move lets the trainer hit back.</li>
+        <li>🧠 Solve on the first try after thinking at least 10 seconds: <b>critical hit, 2× damage</b>.</li>
+        <li>First try but fast: normal hit. Solved after a miss or with a Hint: weak hit.</li>
+        <li>🎯 Every 20 points your partner has in a tactic adds 10% damage on puzzles with that tactic (up to +50%).</li>
+        <li>Win: catch a bonus Pokémon. The beaten Pokémon may also drop food for the tactic you solved most. Critical hits make a drop more likely and bigger. Lose: nothing is lost.</li>
+        <li>Feed the food to your partner from the food bag. It adds points to that tactic, and the partner levels up and evolves.</li>
+        <li>At most 3 food drops a day. Your partner only grows from battles, not from the Puzzles tab.</li>
+      </ul>
+    </details>
+    <details open id="bt-filters" style="margin-bottom:12px;">
+      <summary style="cursor:pointer;color:#8bb4f0;font-size:.9em;">🎯 Choose your puzzles</summary>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:10px;font-size:.85em;color:#ccc;">
+        <label>Core tactic<br><select id="bt-f-core" style="width:100%"></select></label>
+        <label>Lowest Elo<br><input id="bt-f-min" type="number" min="500" max="2800" step="50" style="width:100%"></label>
+        <label>Highest Elo (optional)<br><input id="bt-f-max" type="number" min="500" max="2800" step="50" placeholder="no limit" style="width:100%"></label>
+        <label>Phase<br><select id="bt-f-phase" style="width:100%"></select></label>
+        <label>Endgame type<br><select id="bt-f-endgame" style="width:100%"></select></label>
+        <label>Opening<br><select id="bt-f-opening" style="width:100%"></select></label>
+        <label>Source of the game<br><select id="bt-f-source" style="width:100%"></select></label>
+        <label>Goal of the puzzle<br><select id="bt-f-goal" style="width:100%"></select></label>
+        <label style="display:flex;gap:6px;align-items:flex-start;"><input id="bt-f-weak" type="checkbox" style="margin-top:3px">
+          <span>My weak spots<br><span id="bt-weak" style="color:#888;font-size:.9em"></span></span></label>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:.85em;">
+        <span id="bt-match" role="status" aria-live="polite" style="color:#4ecca3"></span>
+        <button id="bt-f-reset" type="button" style="background:#333;padding:3px 10px;font-size:.85em;">Reset filters</button>
+      </div>
+    </details>
+    <div style="display:flex;justify-content:center;margin-top:8px;">
+      <button id="bt-start" type="button" style="background:#e94560;color:#fff;font-weight:bold;padding:10px 28px;font-size:1.05em;">⚔️ Start battle</button>
+    </div>
+    <div id="battle-modal-msg" role="status" aria-live="polite" style="color:#ff6b6b;font-size:.85em;margin-top:8px;text-align:center;"></div>
+  </div>
+  <!-- Battle: live status above the board -->
+  <div id="battle-hud" role="region" aria-label="Pokémon battle" style="display:none;"></div>
   <div class="main">
     <div id="board-wrap">
       <div id="board"></div>
@@ -311,9 +477,16 @@
         <p><span class="label">Date:</span> <span id="info-date"></span></p>
         <p><span class="label">White:</span> <span id="info-white"></span></p>
         <p><span class="label">Black:</span> <span id="info-black"></span></p>
+        <div id="bt-game-extra" style="display:none">
+          <p><span class="label">Result:</span> <span id="info-result"></span></p>
+          <p><span class="label">Opening:</span> <span id="info-opening"></span></p>
+          <p><a id="info-gamelink" href="#" target="_blank" rel="noopener noreferrer" style="color:#8bb4f0">View the game on Lichess ↗</a></p>
+        </div>
       </div>
       <div class="card" id="puzzle-card" style="display:none">
         <h3>Puzzle</h3>
+        <p id="bt-rating-row" style="display:none"><span class="label">Puzzle Elo:</span> <span id="info-rating"></span></p>
+        <p id="bt-themes-row" style="display:none"><span class="label">Tactics:</span> <span id="info-themes"></span></p>
         <p><span class="label">Move:</span> <span id="info-move"></span></p>
         <p><span class="label">Turn:</span> <span id="info-turn"></span></p>
         <p><span class="label">FEN:</span> <code id="info-fen" style="font-size:.78em;word-break:break-all;user-select:all"></code></p>
@@ -382,6 +555,7 @@ const board = Chessboard('board', {
 });
 
 function onDrop(src, tgt) {
+  if (current && current.waiting) return 'snapback';   // the opponent is moving
   if (solved) {
     const move = game.move({ from: src, to: tgt, promotion: 'q' });
     if (!move) return 'snapback';
@@ -403,20 +577,60 @@ function onDrop(src, tgt) {
 
 const moveUci = m => m.from + m.to + (m.promotion || '');
 
+// Multi-move battle puzzle: `move` was just made on `game`. The player must find every solver
+// move (p.line[0], [2], ...); the opponent's replies (p.line[1], [3], ...) play automatically.
+// Returns true when the move was right (and handled), false when it was a miss.
+function judgeBattleStep(move, p) {
+  const expected = p.line[p.step];
+  const last = p.step === p.line.length - 1;
+  // Like Lichess: on the final move any checkmate is as good as the book move.
+  const right = moveUci(move) === expected || (last && game.in_checkmate());
+  if (!right) return false;
+  if (p.step === 0) p.firstThinkMs = Math.round(thinkElapsed());   // deep think is judged on the first move
+  resetCandidates();
+  if (!last) {
+    const reply = p.line[p.step + 1];
+    p.step += 2;
+    p.waiting = true;
+    showFeedback(`✓ Good! Now find the next move (${Math.ceil(p.step / 2) + 1} of ${Math.ceil(p.line.length / 2)}).`, 'correct');
+    chatMsg(`✓ ${move.san}. Your opponent answers…`, 'ok');
+    setTimeout(() => {
+      if (current !== p) return;
+      const r = game.move({from: reply.slice(0, 2), to: reply.slice(2, 4), promotion: reply[4] || undefined});
+      board.position(game.fen(), true);
+      p.waiting = false;
+      if (r) chatMsg(`Opponent plays ${r.san}. Your move.`, 'sys');
+    }, 600);
+    return true;
+  }
+  solved = true;
+  const info = takeAttempt(true);
+  if (p.firstThinkMs !== undefined && attempts === 0) info.think_ms = p.firstThinkMs;
+  moveHistory = [move.san]; redoStack = [];
+  document.getElementById('explore-controls').style.display = 'flex';
+  showFeedback('✓ Puzzle solved!', 'correct');
+  chatMsg('✓ ' + move.san + ' Puzzle solved!', 'ok');
+  recordSolve(p, info);
+  if (engineOn) setTimeout(startAnalysis, 0);
+  return true;
+}
+
 // Score a move already made on `game`. Returns true if it solved the puzzle;
 // on a wrong move it is undone from `game` (the caller resyncs the board).
 function judgeMove(move) {
   const p = puzzles[idx];
   const uci = move.from + move.to, uciQ = uci + 'q';
+  const multi = !!(p.battle && p.line && p.line.length > 1);
+  if (multi && judgeBattleStep(move, p)) return true;
   const best = uci === p.solution_uci || uciQ === p.solution_uci;
   const ok = !best && (p.acceptable_uci || []).some(a => a === uci || a === uciQ);
-  if (best || ok) {
+  if (!multi && (best || ok)) {
     solved = true;
     const info = { ...takeAttempt(true), ...candidatePayload(move) };
     moveHistory = [move.san]; redoStack = [];
     document.getElementById('explore-controls').style.display = 'flex';
     const msg = best ? '✓ Correct! ' + p.solution_san : '✓ Acceptable! Best was ' + p.solution_san;
-    showFeedback(msg + (best && attempts === 0 ? ' (archived)' : ''),
+    showFeedback(msg + (best && attempts === 0 && !p.battle ? ' (archived)' : ''),
                  best ? 'correct' : 'info');
     chatMsg(msg, 'ok');
     recordSolve(p, info);
@@ -426,11 +640,18 @@ function judgeMove(move) {
     return true;
   }
   postAttempt(p.id, { ...takeAttempt(false), ...candidatePayload(move) });
+  Pet.wrong(attempts + 1);
   markCandidateTried(move);
   if (p.played && move.san === p.played) chatMsg('That\'s the move you played in the game. Look again: what does your opponent do next?', 'sys');
-  explainWrong(p, move);
+  if (!(p.battle && p.step > 0)) explainWrong(p, move);   // the engine hint assumes the start position
   attempts++;
   game.undo();
+  if (attempts >= 3 && p.battle) {
+    showFeedback('Too tough! Here is a new battle puzzle.', 'info');
+    chatMsg('Too tough! Here is a new battle puzzle.', 'sys');
+    setTimeout(loadBattlePuzzle, 1200);
+    return false;
+  }
   if (attempts >= 3) {
     showFeedback('Too tough! Saved to Worth a 2nd Look.', 'info');
     chatMsg('Too tough! Saved to Worth a 2nd Look.', 'sys');
@@ -508,6 +729,12 @@ function loadPuzzle() {
   document.getElementById('info-move').textContent = p.move_number;
   document.getElementById('info-turn').innerHTML = '<span class="turn-badge ' + p.turn + '">' + p.turn + '</span>';
   document.getElementById('info-fen').textContent = p.fen;
+  // Battle puzzles: show the game section and hide the tactic names until the puzzle is solved.
+  document.getElementById('bt-game-extra').style.display = p.battle ? '' : 'none';
+  document.getElementById('bt-rating-row').style.display = p.battle ? '' : 'none';
+  document.getElementById('bt-themes-row').style.display = 'none';
+  document.querySelector('#game-card h3').textContent = p.battle ? 'About this game' : 'Game Info';
+  if (p.battle) document.getElementById('info-rating').textContent = p.rating || '';
 }
 
 let attempts = 0;
@@ -564,9 +791,12 @@ function renderThinkMeter() {
 
 async function postAttempt(puzzleId, info) {
   try {
-    await fetch(`/api/db/puzzles/${puzzleId}/attempt`, {
+    const r = await fetch(`/api/db/puzzles/${puzzleId}/attempt`, {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(info)
     });
+    const data = await r.json();
+    if (data.battle) updateBattle(data.battle);
+    if (data.new_badges && data.new_badges.length) data.new_badges.forEach(b => showBadgeNotification(b));
   } catch (e) { /* stats only; never block play */ }
 }
 
@@ -574,6 +804,7 @@ async function postAttempt(puzzleId, info) {
 // the rest: a first-try solve archives them, a retry solve moves them to the back of the queue.
 // (Catches are capped at one per puzzle server-side, so re-solving can't farm Pokémon.)
 function recordSolve(p, info) {
+  if (p.battle) revealBattleThemes(p);
   const secs = Math.round(info.think_ms / 1000);
   const el = document.getElementById('feedback');
   el.textContent += `  ·  ${secs}s`;
@@ -834,11 +1065,8 @@ function showDeepThink() {
   chatMsg('🧠 Deep think bonus: you took your time and nailed it.', 'ok');
 }
 
-async function loadUserPuzzles() {
-  if (!activeProfile) return;
-  const r = await fetch(`/api/db/users/${activeProfile}/puzzle-queue`);
-  const data = await r.json();
-  puzzles = data.map(p => ({
+function mapPuzzle(p) {
+  return {
     id: p.id, fen: p.fen, turn: p.turn, solution_uci: p.best_move_uci, solution_san: p.best_move_san,
     acceptable_uci: (p.acceptable_uci||'').split(',').filter(x=>x),
     tactics: (p.tactics||'').split(',').filter(x=>x),
@@ -846,20 +1074,34 @@ async function loadUserPuzzles() {
     played: p.played_move || '', drop: p.drop_cp || 0, reason: p.reason || '',
     white: p.game_white || '?', black: p.game_black || '?',
     event: p.game_event || '', date: p.game_date || ''
-  }));
+  };
+}
+
+async function loadUserPuzzles() {
+  if (!activeProfile) return;
+  const r = await fetch(`/api/db/users/${activeProfile}/puzzle-queue`);
+  const data = await r.json();
+  puzzles = data.map(mapPuzzle);
   if (puzzles.length) { idx = 0; attempts = 0; loadPuzzle(); }
   else { showFeedback('No puzzles in queue. Import games and run analysis.', 'info'); }
-  // Load streaks
-  fetch(`/api/db/users/${activeProfile}/badges`).then(r=>r.json()).then(bd => {
+  // Load streaks (and any trade offers waiting for this player)
+  Promise.all([
+    fetch(`/api/db/users/${activeProfile}/badges`).then(r=>r.json()),
+    fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/trades`).then(r=>r.json()).catch(() => ({})),
+  ]).then(([bd, tr]) => {
     const p = bd.progress || {};
     let parts = [];
     if (p.daily_streak) parts.push(`🔥${p.daily_streak}d`);
     if (p.first_try_streak) parts.push(`⚡${p.first_try_streak}`);
     parts.push(`📊${p.volume||0} solved`);
     parts.push(`<a href="/player/${activeProfile}#pokedex" style="color:inherit" title="Pokédex">🔴${p.pokedex||0}/151</a>`);
+    const offers = (tr.incoming || []).length;
+    if (offers) parts.push(`<a href="/player/${activeProfile}#trades" style="color:#4ecca3;font-weight:bold" title="Trade offers waiting">🔄 ${offers} trade offer${offers > 1 ? 's' : ''}</a>`);
     document.getElementById('streak-display').innerHTML = parts.join(' <span style="color:#555">|</span> ');
   });
   loadEggStatus();
+  loadBattle();
+  loadPartner();
 }
 
 async function setPuzzleStatus(puzzleId, status, attempt) {
@@ -872,12 +1114,783 @@ async function setPuzzleStatus(puzzleId, status, attempt) {
   if (data.kotov) showKotov();
   if (data.caught) showCatchNotification(data.caught);
   if (data.egg) { showEggNotification(data.egg); loadEggStatus(); }
+  if (data.battle) updateBattle(data.battle);
+  // The partner no longer grows from these puzzles, but it still celebrates a good solve.
+  if (status === 'solved_first_try' || status === 'solved_retry') Pet.cheer(!!(data.deep_think || data.kotov));
+  if (data.caught && !partnerState) loadPartner();   // first catch unlocks the picker
   if (data.new_badges && data.new_badges.length) {
     data.new_badges.forEach(b => {
       showBadgeNotification(b);
     });
   }
 }
+
+// --- Partner Pokémon --------------------------------------------------------------
+// The partner grows only from food dropped in Puzzle Battles. The server decides everything;
+// the page only shows it.
+let partnerState = null, partnerCandidates = [], partnerFood = [];
+
+async function loadPartner() {
+  const el = document.getElementById('partner-card');
+  if (!activeProfile) { partnerState = null; el.style.display = 'none'; return; }
+  try {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/partner`).then(x => x.json());
+    if (r.error) { el.style.display = 'none'; return; }
+    partnerState = r.partner || null;
+    partnerCandidates = r.candidates || [];
+    partnerFood = r.food || [];
+    renderPartner();
+  } catch (e) { el.style.display = 'none'; }
+}
+
+// Where the partner lives: the header (top), or a fixed panel on the left or right edge.
+// Only wide screens dock; narrow ones stay on top whatever is saved.
+const PetDock = (() => {
+  const KEY = 'fischer_pet_dock', ORDER = ['top', 'left', 'right'];
+  const get = () => { const v = localStorage.getItem(KEY); return ORDER.includes(v) ? v : 'top'; };
+  function apply(active = true) {
+    document.body.classList.toggle('dock-left', active && get() === 'left');
+    document.body.classList.toggle('dock-right', active && get() === 'right');
+  }
+  function next() { localStorage.setItem(KEY, ORDER[(ORDER.indexOf(get()) + 1) % ORDER.length]); apply(); }
+  return { get, next, apply };
+})();
+
+function renderPartner(gain) {
+  const el = document.getElementById('partner-card');
+  const p = partnerState;
+  PetDock.apply(!!p);
+  if (!p) {
+    Pet.stop();
+    if (!partnerCandidates.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+    el.style.display = 'flex';
+    el.innerHTML = `<button id="partner-choose" style="background:#3a1f5c;border-color:#8e5cd9">🐾 Choose a partner Pokémon</button>`;
+    document.getElementById('partner-choose').onclick = openPartnerModal;
+    return;
+  }
+  el.style.display = 'flex';
+  // The stage is built once and kept, so the pet keeps wandering between updates.
+  if (!document.getElementById('pt-stage')) {
+    el.innerHTML = `<div id="pt-stage"><div id="pt-shadow"></div>
+        <div id="pt-sprite" class="idle" role="button" tabindex="0" title="Pet your partner"><div id="pt-flip"><img id="partner-img" alt=""></div></div></div>
+      <div class="pt-info" id="pt-info"></div>`;
+    Pet.init();
+  }
+  const img = document.getElementById('partner-img');
+  if (img.getAttribute('src') !== p.image) img.src = p.image;
+  img.alt = `Your partner ${p.name}`;
+  const pct = p.max_level ? 100 : Math.round(p.xp_in_level / p.xp_to_next * 100);
+  const evo = p.evolves_into ? ` · evolves into ${bEsc(p.evolves_into)} at Lv ${p.evolves_at}` : (p.max_level ? ' · max level' : '');
+  document.getElementById('pt-info').innerHTML = `
+      <div style="text-align:left">
+        <strong style="color:${RARITY_COLORS[p.rarity]}">${bEsc(p.name)}</strong> <span style="color:#888">Lv ${p.level}</span>
+        ${gain ? `<span class="pt-gain" aria-live="polite"> +${gain} points</span>` : ''}
+        <div class="pt-xp" role="meter" aria-label="Points to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div style="width:${pct}%"></div></div>
+        <div style="color:#888;font-size:.85em">${p.max_level ? 'Max level' : `${p.xp_in_level}/${p.xp_to_next} points`}${evo}</div>
+      </div>
+      <button id="partner-choose" style="background:#333;padding:4px 12px;font-size:.85em;">Change</button>
+      <button id="partner-strength" style="background:#0f3460;padding:4px 12px;font-size:.85em;" title="See your partner's strength by tactic">📊 Strength</button>
+      <button id="partner-dock" title="Move the partner to the left or right side of the screen" style="background:#333;padding:4px 12px;font-size:.85em;">📍 Dock: ${PetDock.get()}</button>
+      <button id="partner-follow" aria-pressed="${Pet.following()}" title="Let your partner follow your mouse" style="background:${Pet.following() ? '#3a1f5c' : '#333'};padding:4px 12px;font-size:.85em;">🐾 Follow: ${Pet.following() ? 'on' : 'off'}</button>`;
+  document.getElementById('partner-choose').onclick = openPartnerModal;
+  document.getElementById('partner-strength').onclick = openStrengthModal;
+  document.getElementById('partner-dock').onclick = () => { PetDock.next(); renderPartner(); };
+  document.getElementById('partner-follow').onclick = () => { Pet.setFollow(!Pet.following()); renderPartner(); };
+  renderFoodBag();
+}
+
+// Food dropped by beaten battle opponents. Tap one to feed it to the partner.
+function renderFoodBag() {
+  let bagEl = document.getElementById('pt-food');
+  if (!bagEl) {
+    bagEl = document.createElement('div');
+    bagEl.id = 'pt-food';
+    bagEl.setAttribute('role', 'group');
+    bagEl.setAttribute('aria-label', 'Food bag');
+    document.getElementById('partner-card').appendChild(bagEl);
+  }
+  if (!partnerFood.length) { bagEl.style.display = 'none'; bagEl.innerHTML = ''; return; }
+  bagEl.style.display = 'flex';
+  bagEl.innerHTML = `<span style="color:#888;font-size:.85em">🎒 Food bag, tap to feed:</span>` + partnerFood.map(f => `
+    <button type="button" class="pt-food-btn${newFoodIds.has(f.id) ? ' fresh' : ''}" data-food="${f.id}"
+      title="${bEsc(f.label)} food (+${f.points} ${bEsc(f.label)} points)"
+      aria-label="Feed ${bEsc(f.label)} food, ${f.points} points">${f.emoji}<span>+${f.points}</span></button>`).join('');
+  bagEl.querySelectorAll('.pt-food-btn').forEach(b => { b.onclick = () => feedFood(Number(b.dataset.food), b); });
+}
+const newFoodIds = new Set();
+
+// The partner lives on a little stage: it breathes, wanders, hops, naps, and reacts when
+// petted or when a puzzle is solved. Purely cosmetic; it never touches puzzle state.
+const Pet = (() => {
+  const SPRITE = 72;
+  const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let timer = null, x = 0, dir = 1, mode = 'idle', started = false, sleepFx = null, lastMove = 0;
+  const FOLLOW_KEY = 'fischer_pet_follow';
+  const following = () => localStorage.getItem(FOLLOW_KEY) === '1';
+  const stage = () => document.getElementById('pt-stage');
+  const sprite = () => document.getElementById('pt-sprite');
+  const shadow = () => document.getElementById('pt-shadow');
+  const maxX = () => Math.max(0, (stage() ? stage().clientWidth : 300) - SPRITE);
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  function place(px, secs) {
+    const sp = sprite(), sh = shadow();
+    if (!sp) return;
+    const t = secs ? `left ${secs}s linear` : 'left 0s linear';
+    sp.style.transition = t; sh.style.transition = t;
+    sp.style.left = px + 'px'; sh.style.left = (px + (SPRITE - 46) / 2) + 'px';
+    x = px;
+  }
+  function face(d) { dir = d; const f = document.getElementById('pt-flip'); if (f) f.style.transform = `scaleX(${d})`; }
+  function setMode(m) { mode = m; const sp = sprite(); if (sp) sp.className = m; }
+  function fx(text, px, py) {
+    const st = stage(); if (!st) return;
+    const e = document.createElement('span');
+    e.className = 'pt-fx'; e.textContent = text;
+    e.style.left = (px + rand(-10, 30)) + 'px'; e.style.top = (py ?? 20) + 'px';
+    st.appendChild(e); setTimeout(() => e.remove(), 1500);
+  }
+  function say(text) {
+    const st = stage(); if (!st) return;
+    st.querySelectorAll('.pt-bubble').forEach(b => b.remove());
+    const b = document.createElement('div');
+    b.className = 'pt-bubble'; b.textContent = text;
+    st.appendChild(b);
+    b.style.left = Math.min(Math.max(2, x + SPRITE / 2 - b.offsetWidth / 2), st.clientWidth - b.offsetWidth - 2) + 'px';
+    b.style.top = '4px';
+    setTimeout(() => b.remove(), 2700);
+  }
+  function later(fn, ms) { clearTimeout(timer); timer = setTimeout(fn, ms); }
+  function wake() { if (mode === 'sleep') { clearInterval(sleepFx); setMode('idle'); } }
+
+  function next() {
+    if (!stage()) return;
+    if (document.hidden) { later(next, 3000); return; }
+    const r = Math.random();
+    if (reduced()) { later(next, 6000); return; }
+    if (r < 0.45) walk();
+    else if (r < 0.62) hop();
+    else if (r < 0.74) { face(-dir); setMode('idle'); later(next, rand(1200, 2500)); }
+    else if (r < 0.86) nap();
+    else { setMode('idle'); if (Math.random() < 0.5) say(['Ready!', 'Think first!', 'What\u2019s the plan?', 'Look at the whole board!'][Math.floor(Math.random() * 4)]); later(next, rand(2500, 4500)); }
+  }
+  function walk() {
+    const target = rand(0, maxX());
+    const dist = Math.abs(target - x);
+    if (dist < 24) { hop(); return; }
+    face(target > x ? 1 : -1);
+    const secs = dist / rand(38, 60);
+    setMode('walk');
+    place(target, secs);
+    later(() => { setMode('idle'); later(next, rand(900, 2600)); }, secs * 1000);
+  }
+  function hop() {
+    setMode('hop');
+    later(() => { setMode('idle'); later(next, rand(1000, 2500)); }, 750);
+  }
+  function nap() {
+    setMode('sleep');
+    sleepFx = setInterval(() => { if (mode !== 'sleep') return clearInterval(sleepFx); fx('💤', x + 40, 14); }, 1400);
+    later(() => { wake(); later(next, 800); }, rand(6000, 10000));
+  }
+
+  // Where the sprite really is right now (it may be mid-walk).
+  function currentX() {
+    const st = stage(), sp = sprite();
+    return st && sp ? sp.getBoundingClientRect().left - st.getBoundingClientRect().left : x;
+  }
+  function chase(clientX) {
+    const st = stage(); if (!st || mode === 'cheer' || mode === 'huh' || reduced()) return;
+    const rect = st.getBoundingClientRect();
+    const target = Math.min(Math.max(0, clientX - rect.left - SPRITE / 2), maxX());
+    const from = currentX();
+    if (Math.abs(target - from) < 16) return;
+    wake(); x = from;
+    face(target > from ? 1 : -1);
+    const secs = Math.abs(target - from) / 150;
+    setMode('walk');
+    place(target, secs);
+    // Once the cursor stops, settle and go back to wandering after a pause.
+    later(() => { setMode('idle'); later(next, 6000); }, secs * 1000 + 300);
+  }
+  document.addEventListener('mousemove', e => {
+    if (!following() || !stage()) return;
+    const now = Date.now();
+    if (now - lastMove < 150) return;
+    lastMove = now;
+    chase(e.clientX);
+  });
+
+  return {
+    following,
+    setFollow(on) {
+      localStorage.setItem(FOLLOW_KEY, on ? '1' : '0');
+      say(on ? 'I\u2019ll follow you!' : 'I\u2019ll wander.');
+    },
+    // A wrong move: a head-shake and an encouraging bubble, never a scolding.
+    wrong(tries) {
+      if (!stage()) return;
+      wake(); clearTimeout(timer);
+      setMode('huh');
+      fx('❓', x + 24, 18);
+      say(tries >= 2 ? 'Slow down, look at every piece.' : ['Hmm, try again!', 'What does the opponent threaten?', 'Look at checks and captures.'][Math.floor(Math.random() * 3)]);
+      later(() => { setMode('idle'); later(next, 2500); }, 900);
+    },
+    init() {
+      const sp = sprite();
+      started = true;
+      place(Math.max(0, maxX() / 2), 0); face(1); setMode('idle');
+      const pet = () => {
+        wake(); clearTimeout(timer);
+        face(Math.random() < 0.5 ? 1 : -1);
+        setMode('hop');
+        for (let i = 0; i < 3; i++) setTimeout(() => fx('❤️', x + 16, 30), i * 160);
+        say(['Yay!', 'Hehe!', 'Let\u2019s solve one!'][Math.floor(Math.random() * 3)]);
+        later(() => { setMode('idle'); later(next, 1500); }, 800);
+      };
+      sp.addEventListener('click', pet);
+      sp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pet(); } });
+      later(next, 1200);
+    },
+    // A solve: the pet jumps for joy with stars (hearts for a careful solve).
+    cheer(careful) {
+      if (!stage()) return;
+      wake(); clearTimeout(timer);
+      setMode('cheer');
+      for (let i = 0; i < 4; i++) setTimeout(() => fx(careful ? '❤️' : '⭐', x + 10, 24), i * 220);
+      say(careful ? 'Great thinking!' : 'Nice!');
+      later(() => { setMode('idle'); later(next, 1800); }, 1600);
+    },
+    // Eating: the food emoji pops around the pet while it chomps.
+    eat(emoji) {
+      if (!stage()) return;
+      wake(); clearTimeout(timer);
+      setMode('cheer');
+      for (let i = 0; i < 5; i++) setTimeout(() => fx(emoji, x + 8, 28), i * 170);
+      say('Yum!');
+      later(() => { setMode('idle'); later(next, 1800); }, 1500);
+    },
+    stop() { clearTimeout(timer); clearInterval(sleepFx); started = false; mode = 'idle'; },
+  };
+})();
+
+// The partner eats a food from the bag: the food flies to it, it chomps, and the slice grows.
+async function feedFood(foodId, btn) {
+  if (!activeProfile || feeding) return;
+  feeding = true;
+  try {
+    const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/partner/feed`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({food_id: foodId})});
+    const r = await res.json();
+    if (!res.ok) { chatMsg(bEsc(r.error || 'Could not feed.'), 'err'); await loadPartner(); return; }
+    await flyFoodToPartner(btn, r.emoji);
+    afterFeed(r);
+  } catch (e) {
+    chatMsg('Could not reach the server to feed your partner.', 'err');
+  } finally { feeding = false; }
+}
+let feeding = false;
+
+function flyFoodToPartner(fromEl, emoji) {
+  const img = document.getElementById('partner-img');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!fromEl || !img || reduced) return Promise.resolve();
+  const a = fromEl.getBoundingClientRect(), b = img.getBoundingClientRect();
+  const f = document.createElement('div');
+  f.textContent = emoji;
+  f.setAttribute('aria-hidden', 'true');
+  f.style.cssText = `position:fixed;z-index:10000;left:${a.left + a.width / 2 - 14}px;top:${a.top + a.height / 2 - 14}px;font-size:28px;pointer-events:none;transition:transform .7s cubic-bezier(.3,.7,.4,1),opacity .7s;`;
+  document.body.appendChild(f);
+  return new Promise(resolve => {
+    requestAnimationFrame(() => {
+      f.style.transform = `translate(${b.left + b.width / 2 - a.left - a.width / 2}px, ${b.top + b.height / 2 - a.top - a.height / 2}px) scale(.6)`;
+      f.style.opacity = '.4';
+    });
+    setTimeout(() => { f.remove(); resolve(); }, 720);
+  });
+}
+
+function afterFeed(r) {
+  const p = r.partner;
+  partnerState = p;
+  const i = partnerCandidates.findIndex(c => c.pokemon_id === p.pokemon_id);
+  if (i >= 0) partnerCandidates[i] = p;
+  partnerFood = partnerFood.filter(f => f.id !== r.food_id);
+  renderPartner(r.gain);
+  Pet.eat(r.emoji);
+  chatMsg(`${r.emoji} ${p.name} ate the ${r.label.toLowerCase()} food: +${r.gain} ${r.label} points.`, 'ok');
+  if (document.getElementById('strength-modal').style.display === 'flex') renderStrengthModal(r.tactic);
+  if (r.evolved) {
+    const color = RARITY_COLORS[p.rarity] || '#8e5cd9';
+    queuePopup(`<div class="anim-stage ${p.rarity}"><img class="pt-evolve" src="${p.image}" alt="${bEsc(p.name)}" style="width:120px;height:120px;image-rendering:pixelated"></div>
+      <div><strong style="color:${color};font-size:1.25em;">✨ ${bEsc(r.from_name)} evolved into ${bEsc(p.name)}!</strong><br>
+      <span style="color:#888;font-size:.85em;">Level ${p.level}. Great battles pay off.</span></div>`, color, 5500);
+  } else if (r.leveled_up) {
+    queuePopup(`<img src="${p.image}" alt="${bEsc(p.name)}" class="pt-happy" style="width:96px;height:96px;image-rendering:pixelated">
+      <div><strong style="color:#8e5cd9;font-size:1.2em;">⬆️ ${bEsc(p.name)} grew to Lv ${p.level}!</strong><br>
+      <span style="color:#888;font-size:.85em;">${p.evolves_into ? `Evolves into ${bEsc(p.evolves_into)} at Lv ${p.evolves_at}` : ''}</span></div>`, '#8e5cd9', 3500);
+  }
+}
+
+// Strength modal: the full radar with a plain-language note on what each tactic does.
+function renderStrengthModal(flashKey) {
+  const p = partnerState;
+  const body = document.getElementById('strength-body');
+  if (!p) { body.innerHTML = '<p style="color:#888">Pick a partner first.</p>'; return; }
+  body.innerHTML = `<div style="text-align:center"><strong style="color:${RARITY_COLORS[p.rarity]}">${bEsc(p.name)}</strong> <span style="color:#888">Lv ${p.level} · ${p.xp} points</span></div>
+    <div style="display:flex;justify-content:center">${radarSvg(p.radar, 230, flashKey)}</div>
+    <div style="color:#888;font-size:.8em;margin-top:6px">Every 20 points in a tactic adds 10% damage on puzzles with that tactic, up to +50%. Win battles with that tactic to get its food.</div>`;
+}
+function openStrengthModal() {
+  renderStrengthModal();
+  document.getElementById('strength-modal').style.display = 'flex';
+  document.getElementById('strength-close').focus();
+}
+function closeStrengthModal() {
+  document.getElementById('strength-modal').style.display = 'none';
+  const b = document.getElementById('partner-strength');
+  if (b) b.focus();
+}
+document.getElementById('strength-close').addEventListener('click', closeStrengthModal);
+document.getElementById('strength-modal').addEventListener('click', e => { if (e.target.id === 'strength-modal') closeStrengthModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('strength-modal').style.display === 'flex') closeStrengthModal();
+});
+
+async function openPartnerModal() {
+  try {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/partner`).then(x => x.json());
+    if (r.candidates) partnerCandidates = r.candidates;
+  } catch (e) { /* keep the cached list */ }
+  const list = document.getElementById('partner-list');
+  document.getElementById('partner-modal-msg').textContent = '';
+  const cur = partnerState ? partnerState.pokemon_id : null;
+  list.innerHTML = partnerCandidates.length ? partnerCandidates.map(c => `
+    <button class="bt-card" data-id="${c.pokemon_id}" aria-pressed="${c.pokemon_id === cur}" style="${c.pokemon_id === cur ? 'border-color:#8e5cd9' : ''}">
+      <img src="${c.image}" alt="">
+      <div style="color:${RARITY_COLORS[c.rarity]};font-weight:bold">${bEsc(c.name)}</div>
+      <div style="color:#888;font-size:.8em">Lv ${c.level}</div>
+    </button>`).join('') : '<div style="color:#888">Solve a puzzle to catch your first Pokémon.</div>';
+  document.getElementById('partner-modal').style.display = 'flex';
+  const first = list.querySelector('button');
+  (first || document.getElementById('partner-cancel')).focus();
+}
+function closePartnerModal() {
+  document.getElementById('partner-modal').style.display = 'none';
+  const b = document.getElementById('partner-choose');
+  if (b) b.focus();
+}
+document.getElementById('partner-list').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-id]');
+  if (!btn || !activeProfile) return;
+  btn.disabled = true;
+  const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/partner`, {
+    method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({pokemon_id: Number(btn.dataset.id)})});
+  const data = await res.json();
+  if (!res.ok) { document.getElementById('partner-modal-msg').textContent = data.error || 'Could not set partner.'; btn.disabled = false; return; }
+  partnerState = data.partner;
+  closePartnerModal();
+  renderPartner();
+  // On the Puzzle Battle tab the fighter section shows the partner: refresh it.
+  if (activeTab === 'battle' && !(battleState && battleState.status === 'active')) {
+    const r = await loadBattle();
+    if (r) renderBattlePanel(r);
+  }
+});
+document.getElementById('partner-cancel').addEventListener('click', closePartnerModal);
+document.getElementById('partner-modal').addEventListener('click', e => { if (e.target.id === 'partner-modal') closePartnerModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('partner-modal').style.display === 'flex') closePartnerModal();
+});
+
+// --- Card battles -----------------------------------------------------------------
+// The server decides every hit from the recorded attempt; the page only shows it.
+let battleState = null;
+const bEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function loadBattle() {
+  if (!activeProfile) { battleState = null; renderBattleHud(); return; }
+  try {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle`).then(x => x.json());
+    battleState = r.battle || null;
+    renderBattleHud();
+    return r;
+  } catch (e) { return null; }
+}
+
+function hpBar(cur, max) {
+  const pct = Math.max(0, Math.round(cur / max * 100));
+  const color = pct > 50 ? '#4ecca3' : pct > 20 ? '#ffd700' : '#e94560';
+  return `<div class="bt-hp" role="meter" aria-label="HP" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${cur}">
+    <div style="width:${pct}%;background:${color}"></div></div>`;
+}
+
+function renderBattleHud() {
+  document.getElementById('tab-battle').classList.toggle('battle-live', !!(battleState && battleState.status === 'active'));
+  const hud = document.getElementById('battle-hud');
+  const b = battleState;
+  if (!b || b.status !== 'active' || activeTab !== 'battle') { hud.style.display = 'none'; hud.innerHTML = ''; return; }
+  const me = b.me, foe = b.foe, last = (b.log || []).slice(-1)[0] || `${b.trainer} wants to battle! Solve puzzles to attack.`;
+  hud.style.display = '';
+  hud.innerHTML = `
+    <div class="bt-row">
+      <div class="bt-side me">
+        <img id="bt-me-img" src="${me.image}" alt="Your ${bEsc(me.name)}">
+        <div>
+          <div class="bt-name" style="color:${RARITY_COLORS[me.rarity]}">${bEsc(me.name)} <span class="bt-sub">Lv ${me.level}</span></div>
+          <div class="bt-sub">ATK ${me.attack}${b.rating ? ` · 🎯 puzzle level ${b.rating}` : ''}${b.filters_text ? ` · ${bEsc(b.filters_text)}` : ''}</div>
+          ${hpBar(me.cur_hp, me.hp)}<div class="bt-sub">HP ${me.cur_hp}/${me.hp}</div>
+        </div>
+      </div>
+      <div class="bt-vs" aria-hidden="true">VS</div>
+      <div class="bt-side foe">
+        <div>
+          <div class="bt-name" style="color:${RARITY_COLORS[foe.rarity]}">${bEsc(b.trainer)}'s ${bEsc(foe.name)}</div>
+          <div class="bt-sub">Lv ${foe.level}</div>
+          <div style="display:flex;justify-content:flex-end">${hpBar(foe.cur_hp, foe.hp)}</div><div class="bt-sub">HP ${foe.cur_hp}/${foe.hp}</div>
+        </div>
+        <img id="bt-foe-img" src="${foe.image}" alt="${bEsc(b.trainer)}'s ${bEsc(foe.name)}" style="transform:scaleX(-1)">
+      </div>
+    </div>
+    <div class="bt-log" role="status" aria-live="polite">${bEsc(last)}</div>
+    <div class="bt-actions">
+      <span class="bt-sub" style="margin-right:auto">🧠 Think 10s and solve on the first try for a critical hit · 🎯 tactic mastery adds damage</span>
+      <button id="bt-puzzle" style="background:#3a1f5c;border-color:#8e5cd9;padding:4px 12px;font-size:.85em;" title="A fresh puzzle from the Lichess puzzle database, matched to your battle level">🎯 ${current && current.battle ? 'Next' : 'New'} battle puzzle</button>
+      <button id="bt-flee" style="background:#333;padding:4px 12px;font-size:.85em;">Run away</button>
+    </div>`;
+  document.getElementById('bt-flee').onclick = fleeBattle;
+  document.getElementById('bt-puzzle').onclick = loadBattlePuzzle;
+}
+
+function updateBattle(b) {
+  battleState = b;
+  if (b.status === 'active') {
+    renderBattleHud();
+    const last = b.last || {};
+    const img = document.getElementById(last.by === 'me' ? 'bt-foe-img' : 'bt-me-img');
+    if (img) { img.classList.remove('bt-shake', 'bt-crit'); void img.offsetWidth;
+               img.classList.add(last.kind === 'crit' ? 'bt-crit' : 'bt-shake'); }
+    if (last.by === 'me' && last.kind === 'crit') chatMsg(`💥 Critical hit for ${last.damage}!`, 'ok');
+    else if (last.by === 'me') chatMsg(`⚔️ ${b.me.name} hits for ${last.damage}${last.super ? ' (super effective!)' : ''}.`, 'ok');
+    else if (last.by === 'foe') chatMsg(`💢 ${b.foe.name} hits back for ${last.damage}. Slow down and look again!`, 'err');
+    return;
+  }
+  renderBattleHud();
+  leaveBattlePuzzles();
+  if (b.status === 'won') {
+    queuePopup(`<div style="font-size:3em">🏆</div>
+      <div><strong style="color:#ffd700;font-size:1.25em">You beat ${bEsc(b.trainer)}!</strong><br>
+      ${bEsc(b.me.name)} won in ${b.turns} turn${b.turns === 1 ? '' : 's'}.</div>`, '#ffd700', 4000);
+    if (b.reward) showCatchNotification(b.reward);
+    showFoodDrop(b);
+    chatMsg(`🏆 You won the battle!${b.reward ? ' Bonus catch: ' + b.reward.name + '!' : ''}`, 'ok');
+  } else if (b.status === 'lost') {
+    queuePopup(`<div style="font-size:3em">😵</div>
+      <div><strong style="color:#e94560;font-size:1.2em">${bEsc(b.me.name)} fainted!</strong><br>
+      Nothing is lost. Take your time and battle again!</div>`, '#e94560', 4500);
+    chatMsg(`${b.me.name} fainted. Nothing is lost, try again any time.`, 'sys');
+  }
+}
+
+// After a win the beaten Pokémon may drop food: it faints, a berry drops and glows, and the
+// food only appears in the bag once the animation is on screen.
+function showFoodDrop(b) {
+  const d = b.drop;
+  if (!d) {
+    if (b.drop_note) chatMsg(bEsc(b.drop_note), 'sys');
+    return;
+  }
+  const crumbs = [-70, -35, 35, 70].map(dx => `<span class="crumb" style="--dx:${dx}px" aria-hidden="true">✨</span>`).join('');
+  queuePopup(`<div class="drop-stage" aria-hidden="true"><img class="foe" src="${b.foe.image}" alt=""><span class="berry">${d.emoji}</span>${crumbs}</div>
+    <div role="status"><strong style="color:#ffd700;font-size:1.2em">${d.emoji} ${bEsc(b.foe.name)} dropped ${bEsc(d.label)} food!</strong><br>
+    <span style="color:#ccc;font-size:.9em">+${d.points} ${bEsc(d.label)} points. Tap it in the food bag to feed ${bEsc(b.me.name)}.</span></div>`,
+    '#ffd700', 6500, () => { newFoodIds.add(d.id); loadPartner(); });
+  chatMsg(`${d.emoji} ${bEsc(b.foe.name)} dropped ${bEsc(d.label)} food (+${d.points}). Feed it to ${bEsc(b.me.name)} from the food bag.`, 'ok');
+}
+
+// Battle puzzles come from the Lichess puzzle database, matched to the battle's level. The
+// server stores each one as a 'battle' puzzle, so attempts and damage use the normal path.
+async function loadBattlePuzzle() {
+  if (!activeProfile || !battleState || battleState.status !== 'active') return;
+  const btn = document.getElementById('bt-puzzle');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/puzzle`, {method: 'POST'});
+    const data = await res.json();
+    if (!res.ok) { chatMsg(bEsc(data.error || 'Could not get a battle puzzle.'), 'err'); return; }
+    const p = mapPuzzle(data.puzzle);
+    Object.assign(p, {battle: true, white: '…', black: '…', event: 'Loading game info…', date: '',
+                      rating: data.puzzle.rating, themes: data.puzzle.themes || '', opening: data.puzzle.opening || '',
+                      game_id: data.puzzle.game_id || null, game_url: data.puzzle.game_url || null});
+    puzzles = [p]; idx = 0; attempts = 0;
+    Object.assign(p, {line: data.puzzle.line || [data.puzzle.best_move_uci], step: 0, waiting: false,
+                      pre_fen: data.puzzle.pre_fen, setup_uci: data.puzzle.setup_uci});
+    loadPuzzle();
+    playSetupMove(p);
+    showBattleGame(p);
+    renderBattleHud();
+    chatMsg(`🎯 Battle puzzle (level ${data.level}). Think first: a deep-think solve is a critical hit!`, 'sys');
+  } catch (e) {
+    chatMsg('Could not reach the server for a battle puzzle.', 'err');
+  } finally {
+    const b2 = document.getElementById('bt-puzzle'); if (b2) b2.disabled = false;
+  }
+}
+
+// Fill in who played the game this puzzle came from (players, date, result, opening, link).
+async function showBattleGame(p) {
+  const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  const link = document.getElementById('info-gamelink');
+  link.style.display = p.game_url ? '' : 'none';
+  if (p.game_url && p.game_url.startsWith('https://lichess.org/')) link.href = p.game_url; else link.style.display = 'none';          // the server only sends a validated lichess.org link
+  set('info-opening', p.opening || '—'); set('info-result', '—');
+  if (!p.game_id) { set('info-event', 'Lichess puzzle'); set('info-date', ''); set('info-white', '—'); set('info-black', '—'); return; }
+  try {
+    const r = await fetch(`/api/lichess/game/${encodeURIComponent(p.game_id)}`);
+    const g = await r.json();
+    if (current !== p) return;
+    if (!r.ok) throw new Error(g.error || 'unavailable');
+    const who = x => `${x.title ? x.title + ' ' : ''}${x.name}${x.rating ? ' (' + x.rating + ')' : ''}`;
+    set('info-event', `Lichess ${g.speed || ''}${g.rated ? ' rated' : ''} game`.replace('  ', ' '));
+    set('info-date', g.date || '');
+    set('info-white', who(g.white)); set('info-black', who(g.black));
+    set('info-result', g.result || '—');
+    if (g.opening) set('info-opening', g.opening);
+  } catch (e) {
+    if (current !== p) return;
+    set('info-event', 'Lichess game'); set('info-date', ''); set('info-white', 'not available right now'); set('info-black', '');
+  }
+}
+
+function revealBattleThemes(p) {
+  const names = (p.themes || '').split(' ').filter(Boolean).map(t => t.replace(/([A-Z])/g, ' $1').toLowerCase());
+  document.getElementById('info-themes').textContent = names.join(', ') || '—';
+  document.getElementById('bt-themes-row').style.display = names.length ? '' : 'none';
+}
+
+// The opponent's last move is played on screen first, so the player sees what just happened.
+function playSetupMove(p) {
+  if (!p.pre_fen || !p.setup_uci) return;
+  game = new Chess(p.pre_fen);
+  board.position(p.pre_fen, false);
+  p.waiting = true;
+  const steps = Math.ceil(p.line.length / 2);
+  showFeedback('Watch your opponent\'s move…', 'info');
+  setTimeout(() => {
+    if (current !== p) return;
+    const u = p.setup_uci;
+    game.move({from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined});
+    board.position(game.fen(), true);
+    p.waiting = false;
+    showFeedback('Find the best move for ' + p.turn + (steps > 1 ? ` (${steps} moves to find)` : ''), 'info');
+    startThinkTimer();   // thinking time counts from when the board is ready
+  }, 700);
+}
+
+// When a battle ends, stay on the Puzzle Battle tab and show the card picker again.
+function leaveBattlePuzzles() {
+  if (activeTab === 'battle') setTimeout(() => { if (activeTab === 'battle') setTab('battle'); }, 2500);
+}
+
+async function fleeBattle() {
+  if (!activeProfile || !confirm('Run away from this battle? Nothing is lost.')) return;
+  const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/flee`, {method: 'POST'}).then(x => x.json());
+  battleState = r.battle || null;
+  renderBattleHud();
+  chatMsg('You ran away. No harm done!', 'sys');
+  leaveBattlePuzzles();
+}
+
+// --- Tabs: Puzzles (your own games) and Puzzle Battle -----------------------------
+let activeTab = 'puzzles';
+
+function syncBattleView() {
+  const inBattle = activeTab === 'battle';
+  const active = !!(battleState && battleState.status === 'active');
+  document.getElementById('battle-panel').style.display = inBattle && !active ? 'block' : 'none';
+  document.querySelector('.main').style.display = inBattle && !active ? 'none' : '';
+  document.getElementById('tab-battle').classList.toggle('battle-live', active);
+  renderBattleHud();
+}
+
+async function setTab(tab) {
+  if (!activeProfile) return;
+  activeTab = tab;
+  document.body.dataset.tab = tab;
+  document.getElementById('tab-puzzles').setAttribute('aria-selected', String(tab === 'puzzles'));
+  document.getElementById('tab-battle').setAttribute('aria-selected', String(tab === 'battle'));
+  if (tab === 'battle') {
+    const r = await loadBattle();
+    syncBattleView();
+    if (r && battleState && battleState.status === 'active') {
+      if (!(current && current.battle)) loadBattlePuzzle();
+    } else if (r) {
+      renderBattlePanel(r);
+    }
+  } else {
+    syncBattleView();
+    if ((current && current.battle) || !puzzles.length) await loadUserPuzzles();
+  }
+}
+
+// --- Strength radar -----------------------------------------------------------------
+const TACTIC_LABEL = {fork: 'Fork', pin: 'Pin', skewer: 'Skewer', discovered: 'Discovered attack',
+  double_check: 'Double check', hanging: 'Hanging piece', trapped: 'Trapped piece', general: 'General'};
+const TACTIC_SHORT = {fork: 'Fork', pin: 'Pin', skewer: 'Skewer', discovered: 'Discovered',
+  double_check: 'Dbl check', hanging: 'Hanging', trapped: 'Trapped', general: 'General'};
+
+// One axis per core tactic; the distance from the centre is the points in that tactic. The
+// scale grows in steps of 10 so a small partner still shows a visible shape.
+function radarSvg(radar, size, flashKey) {
+  const n = radar.length, c = size / 2, R = size / 2 - 34, pad = 46;
+  const top = Math.max(...radar.map(r => r.points));
+  const max = Math.max(20, Math.ceil(top / 10) * 10);
+  const at = (i, f) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [c + Math.cos(a) * R * f, c + Math.sin(a) * R * f]; };
+  const poly = f => radar.map((_, i) => at(i, f).map(v => v.toFixed(1)).join(',')).join(' ');
+  const rings = [1 / 3, 2 / 3, 1].map(f => `<polygon points="${poly(f)}" fill="none" stroke="#3a3a55" stroke-width="1"/>`).join('');
+  const axes = radar.map((_, i) => { const [x, y] = at(i, 1); return `<line x1="${c}" y1="${c}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#3a3a55" stroke-width="1"/>`; }).join('');
+  const shape = radar.map((r, i) => at(i, r.points / max).map(v => v.toFixed(1)).join(',')).join(' ');
+  const dots = radar.map((r, i) => { const [x, y] = at(i, r.points / max);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.key === flashKey ? 5 : 3}" fill="${r.key === flashKey ? '#ffd700' : '#c9a7ff'}"/>`; }).join('');
+  const labels = radar.map((r, i) => { const [x, y] = at(i, 1.2);
+    const anchor = x < c - 4 ? 'end' : x > c + 4 ? 'start' : 'middle';
+    return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${anchor}" font-size="10" fill="${r.key === flashKey ? '#ffd700' : '#ccc'}">${r.emoji} ${bEsc(TACTIC_SHORT[r.key] || r.label)} ${r.points}</text>`; }).join('');
+  const desc = radar.map(r => `${r.label} ${r.points}`).join(', ');
+  return `<svg viewBox="${-pad} -4 ${size + 2 * pad} ${size + 8}" width="${size + 2 * pad}" height="${size + 8}" role="img" aria-label="Strength by tactic. ${desc}">
+    ${rings}${axes}<polygon points="${shape}" fill="rgba(142,92,217,.35)" stroke="#8e5cd9" stroke-width="2" class="radar-shape"/>${dots}${labels}</svg>`;
+}
+
+const BT_FILTER_KEY = () => 'fischer_bt_filters_' + activeProfile;
+const BT_SELECTS = ['core', 'phase', 'endgame', 'opening', 'source', 'goal'];
+const BT_ANY = {core: 'Any core tactic', phase: 'Any phase', endgame: 'Any endgame', opening: 'Any opening (top 12)', source: 'Any game', goal: 'Any goal'};
+let btMatchTimer = null, btCanStart = false;
+
+function readFilters() {
+  const f = {};
+  const min = document.getElementById('bt-f-min').value, max = document.getElementById('bt-f-max').value;
+  f.min_elo = min === '' ? null : Number(min);
+  if (max !== '') f.max_elo = Number(max);
+  BT_SELECTS.forEach(k => { const v = document.getElementById('bt-f-' + k).value; if (v) f[k] = v; });
+  if (document.getElementById('bt-f-weak').checked) f.weak_spots = true;
+  return f;
+}
+
+function renderFilters(r) {
+  const o = r.filter_options;
+  const saved = (() => { try { return JSON.parse(localStorage.getItem(BT_FILTER_KEY())) || null; } catch (e) { return null; } })();
+  const f = saved || {min_elo: o.default_min_elo};
+  BT_SELECTS.forEach(k => {
+    const el = document.getElementById('bt-f-' + k);
+    el.innerHTML = `<option value="">${BT_ANY[k]}</option>` +
+      o[k].map(c => `<option value="${bEsc(c.value)}">${bEsc(c.label)}</option>`).join('');
+    el.value = f[k] || '';
+  });
+  document.getElementById('bt-f-min').value = f.min_elo ?? '';
+  document.getElementById('bt-f-max').value = f.max_elo ?? '';
+  const weak = r.weak_spots || [];
+  const wk = document.getElementById('bt-f-weak');
+  wk.disabled = !weak.length;
+  wk.checked = !!f.weak_spots && weak.length > 0;
+  document.getElementById('bt-weak').textContent = weak.length
+    ? weak.map(w => `${w.tactic} (${w.miss_rate}% missed)`).join(', ')
+    : 'Not enough puzzles played yet. Play a few more first.';
+  refreshMatchCount();
+}
+
+function refreshMatchCount() {
+  clearTimeout(btMatchTimer);
+  btMatchTimer = setTimeout(async () => {
+    if (!activeProfile) return;
+    const f = readFilters();
+    localStorage.setItem(BT_FILTER_KEY(), JSON.stringify(f));
+    const out = document.getElementById('bt-match');
+    try {
+      const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/filter-count`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({filters: f})});
+      const d = await res.json();
+      const none = !res.ok || d.count === 0;
+      out.style.color = none ? '#ff6b6b' : '#4ecca3';
+      out.textContent = !res.ok ? d.error : (none ? 'No puzzles match. Loosen a filter.'
+        : `${d.count.toLocaleString()} puzzle${d.count === 1 ? '' : 's'} match`);
+      document.getElementById('bt-start').disabled = none || !btCanStart;
+    } catch (e) { out.textContent = ''; }
+  }, 250);
+}
+
+document.getElementById('bt-filters').addEventListener('input', refreshMatchCount);
+document.getElementById('bt-f-reset').addEventListener('click', () => {
+  localStorage.removeItem(BT_FILTER_KEY());
+  const o = {default_min_elo: Number(document.getElementById('bt-f-min').dataset.def || 1400)};
+  BT_SELECTS.forEach(k => { document.getElementById('bt-f-' + k).value = ''; });
+  document.getElementById('bt-f-min').value = o.default_min_elo;
+  document.getElementById('bt-f-max').value = '';
+  document.getElementById('bt-f-weak').checked = false;
+  refreshMatchCount();
+});
+
+function renderBattlePanel(r) {
+  renderFilters(r);
+  document.getElementById('bt-f-min').dataset.def = r.filter_options.default_min_elo;
+  document.getElementById('battle-modal-msg').textContent = r.puzzles_installed ? '' :
+    'No battle puzzles are installed yet. A parent can run import_lichess_puzzles.py to add them.';
+  document.getElementById('battle-record').textContent =
+    `Record: ${r.record.wins} win${r.record.wins === 1 ? '' : 's'} · ${r.record.losses} loss${r.record.losses === 1 ? '' : 'es'}`;
+  renderFighter(r);
+  btCanStart = !!r.partner && !!r.puzzles_installed;
+  refreshMatchCount();
+}
+
+// Who fights: the partner, its battle stats, and its strength radar.
+function renderFighter(r) {
+  const el = document.getElementById('bt-fighter');
+  const p = r.partner, f = r.fighter;
+  if (!p) {
+    el.innerHTML = `<div style="background:#1a1a2e;border-radius:10px;padding:14px;text-align:center;color:#ccc;font-size:.9em;">
+      Your partner Pokémon is the one that fights. Pick one first.<br>
+      <button id="bt-pick-partner" type="button" style="margin-top:8px;background:#3a1f5c;border-color:#8e5cd9">🐾 Choose a partner</button></div>`;
+    document.getElementById('bt-pick-partner').onclick = openPartnerModal;
+    return;
+  }
+  const masteries = Object.entries(f.mastery).filter(([, v]) => v > 0)
+    .map(([k, v]) => `${bEsc(TACTIC_LABEL[k] || k)} +${Math.round(v * 100)}%`).join(' · ');
+  el.innerHTML = `<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#1a1a2e;border-radius:10px;padding:12px;">
+    <img src="${p.image}" alt="" style="width:80px;height:80px;image-rendering:pixelated">
+    <div style="flex:1;min-width:170px;">
+      <strong style="color:${RARITY_COLORS[p.rarity]};font-size:1.1em">${bEsc(p.name)}</strong> <span style="color:#888">Lv ${p.level}</span>
+      <div style="color:#ccc;font-size:.85em;margin-top:2px">❤️ ${f.hp} HP · ⚔️ ${f.attack} attack</div>
+      <div style="color:#888;font-size:.8em;margin-top:4px">${masteries ? '🎯 Mastery: ' + masteries : 'Feed it food to build tactic mastery.'}</div>
+      <button id="bt-change-partner" type="button" style="margin-top:6px;background:#333;padding:3px 10px;font-size:.8em">Change partner</button>
+    </div>
+    <div>${radarSvg(p.radar, 190)}</div></div>`;
+  document.getElementById('bt-change-partner').onclick = openPartnerModal;
+}
+
+document.getElementById('tab-puzzles').addEventListener('click', () => setTab('puzzles'));
+document.getElementById('tab-battle').addEventListener('click', () => setTab('battle'));
+document.getElementById('tabs').addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const t = activeTab === 'puzzles' ? 'battle' : 'puzzles';
+    setTab(t); document.getElementById('tab-' + t).focus();
+  }
+});
+
+document.getElementById('bt-start').addEventListener('click', async () => {
+  if (!activeProfile) return;
+  const btn = document.getElementById('bt-start');
+  btn.disabled = true;
+  const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({filters: readFilters()})
+  });
+  const data = await r.json();
+  if (!r.ok) { document.getElementById('battle-modal-msg').textContent = data.error || 'Could not start the battle.'; btn.disabled = false; return; }
+  btn.disabled = false;
+  battleState = data.battle;
+  syncBattleView();
+  chatMsg(`⚔️ ${data.battle.trainer} sent out ${data.battle.foe.name}! Solve puzzles to attack.`, 'sys');
+  loadBattlePuzzle();
+});
 
 // Header widget: today's egg (waiting to hatch, or what hatched) and the egg streak.
 async function loadEggStatus() {
@@ -910,8 +1923,8 @@ function sparkles(delaySec, color) {
 // Popups (catches and badges) show one at a time instead of stacking on top of each other.
 const popupQueue = [];
 let popupShowing = false;
-function queuePopup(html, borderColor, ms) {
-  popupQueue.push({html, borderColor, ms});
+function queuePopup(html, borderColor, ms, onShow) {
+  popupQueue.push({html, borderColor, ms, onShow});
   if (!popupShowing) nextPopup();
 }
 function nextPopup() {
@@ -925,6 +1938,7 @@ function nextPopup() {
   const done = () => { if (div.parentNode) { div.remove(); nextPopup(); } };
   div.onclick = done;
   document.body.appendChild(div);
+  if (item.onShow) item.onShow();
   setTimeout(done, item.ms);
 }
 
@@ -1092,6 +2106,7 @@ function removeCurrentFromQueue(p) {
 async function archivePuzzle() {
   const p = current;
   if (!p) return;
+  if (p.battle) { loadBattlePuzzle(); return; }
   await setPuzzleStatus(p.id, 'archived');
   p.status = 'archived';
   removeCurrentFromQueue(p);
@@ -1128,7 +2143,7 @@ document.getElementById('hint-btn').addEventListener('click', () => {
   const p = current;
   if (!p) return;
   if (!solved) hintUsed = true;  // a hinted solve doesn't earn the deep-think bonus
-  const sq = p.solution_uci.substring(0, 2);
+  const sq = (p.battle && p.line ? p.line[p.step || 0] : p.solution_uci).substring(0, 2);
   $('#board .square-' + sq).css('background', 'rgba(233,69,96,0.5)');
   setTimeout(() => $('#board .square-' + sq).css('background', ''), 1500);
 });
@@ -1141,6 +2156,7 @@ setCandidateMode(candidateMode);  // restore the saved preference
 document.getElementById('bookmark-btn').addEventListener('click', async () => {
   const p = current;
   if (!p) return;
+  if (p.battle) { chatMsg('Battle puzzles can\'t be bookmarked. Use 🎯 New battle puzzle for another.', 'sys'); return; }
   await setPuzzleStatus(p.id, 'bookmarked');
   p.status = 'bookmarked';
   // Move to end of queue instead of removing (re-adds it if a first-try solve archived it)
@@ -1154,6 +2170,7 @@ document.getElementById('bookmark-btn').addEventListener('click', async () => {
 $(window).resize(() => board.resize());
 
 function handleChatMove() {
+  if (current && current.waiting) return;
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   input.value = '';
@@ -1460,12 +2477,25 @@ function loginUser(username) {
   document.getElementById('user-logged-in').style.display = '';
   document.getElementById('current-user-name').textContent = username;
   document.getElementById('user-profile-link').href = '/player/' + username;
+  document.getElementById('tabs').style.display = 'flex';
+  activeTab = 'puzzles'; document.body.dataset.tab = 'puzzles';
+  document.getElementById('tab-puzzles').setAttribute('aria-selected', 'true');
+  document.getElementById('tab-battle').setAttribute('aria-selected', 'false');
+  syncBattleView();
   loadUserPuzzles();
 }
 
 function signOff() {
   activeProfile = null;
   localStorage.removeItem('fischer_user');
+  battleState = null;
+  activeTab = 'puzzles'; document.body.dataset.tab = 'puzzles';
+  document.getElementById('tabs').style.display = 'none';
+  syncBattleView();
+  partnerState = null; partnerCandidates = [];
+  Pet.stop();
+  document.getElementById('partner-card').style.display = 'none';
+  document.getElementById('partner-card').innerHTML = '';
   document.getElementById('user-logged-in').style.display = 'none';
   document.getElementById('user-select-panel').style.display = '';
 }
