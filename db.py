@@ -240,6 +240,8 @@ def init_db():
         conn.execute("ALTER TABLE puzzle_attempts ADD COLUMN good_listed INTEGER")
     if "kotov" not in att_cols:
         conn.execute("ALTER TABLE puzzle_attempts ADD COLUMN kotov INTEGER NOT NULL DEFAULT 0")
+    if "battle_id" not in att_cols:   # which battle a battle-puzzle attempt belonged to (NULL = older rows)
+        conn.execute("ALTER TABLE puzzle_attempts ADD COLUMN battle_id INTEGER")
 
     # ChessTempo long-think claims (see chesstempo.py): the kid reports a 10+ minute solve,
     # a parent approves it, and approval hatches a Pokémon (catch_id / pokemon_id).

@@ -808,6 +808,19 @@ def api_db_user_battle(username):
         conn.close()
 
 
+@app.route("/api/db/users/<username>/battle-stats", methods=["GET"])
+def api_db_user_battle_stats(username):
+    from battle import battle_stats
+    uid = _battle_user(username)
+    if uid is None:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        return jsonify(battle_stats(conn, uid))
+    finally:
+        conn.close()
+
+
 @app.route("/api/db/users/<username>/battle", methods=["POST"])
 def api_db_user_battle_start(username):
     import lichess_puzzles

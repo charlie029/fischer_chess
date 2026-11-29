@@ -82,6 +82,62 @@ class BattleTest(unittest.TestCase):
         self.conn.commit()
         return st
 
+    def attempt(self, pid, **kw):
+        """Log an attempt the way the server does, then apply it to the battle."""
+        att = dict({"correct": True, "attempt_no": 1, "hinted": False, "think_ms": 4000}, **kw)
+        bonus = db._insert_attempt(self.conn, pid, att)
+        st = battle.on_attempt(self.conn, pid, att, bonus["deep_think"], rng=random.Random(2))
+        self.conn.commit()
+        return st
+
+    def test_stats_empty(self):
+        s = battle.battle_stats(self.conn, self.uid)
+        self.assertEqual((s["puzzles"], s["first_try_rate"], s["weakest"], s["ratings"], s["recent"]),
+                         (0, None, None, [], []))
+        self.assertEqual(s["record"], {"won": 0, "lost": 0, "fled": 0, "win_rate": None})
+
+    def test_stats_track_solves_by_tactic_and_battle(self):
+        self.pick()
+        st = self.start()
+        for _ in range(3):
+            self.attempt(self.puzzle("fork"))
+        self.attempt(self.puzzle("pin"), correct=False)
+        self.attempt(self.puzzle("pin"), hinted=True)
+        s = battle.battle_stats(self.conn, self.uid)
+        self.assertEqual((s["puzzles"], s["first_try"], s["first_try_rate"]), (5, 3, 60))
+        by = {t["key"]: t for t in s["tactics"]}
+        self.assertEqual((by["fork"]["puzzles"], by["fork"]["first_try"]), (3, 3))
+        self.assertEqual((by["pin"]["puzzles"], by["pin"]["first_try"]), (2, 0))
+        tagged = self.conn.execute("SELECT COUNT(*) FROM puzzle_attempts WHERE battle_id = ?", (st["id"],)).fetchone()[0]
+        self.assertEqual(tagged, 5)
+
+    def test_stats_record_and_recent(self):
+        self.pick()
+        self.start()
+        battle.flee(self.conn, self.uid)
+        self.start()
+        pid = self.puzzle()
+        for _ in range(10):
+            if self.attempt(self.puzzle())["status"] != "active":
+                break
+        del pid
+        s = battle.battle_stats(self.conn, self.uid)
+        self.assertEqual(s["record"]["fled"], 1)
+        self.assertEqual(s["record"]["won"], 1)
+        self.assertEqual(s["record"]["win_rate"], 100)
+        self.assertEqual(len(s["ratings"]), 1)
+        self.assertEqual([r["status"] for r in s["recent"]], ["won", "fled"])
+        self.assertGreater(s["recent"][0]["puzzles"], 0)
+
+    def test_stats_weakest_needs_enough_puzzles(self):
+        self.pick()
+        self.start()
+        for _ in range(3):
+            self.attempt(self.puzzle("fork"))
+        for _ in range(3):
+            self.attempt(self.puzzle("pin"), hinted=True)
+        self.assertEqual(battle.battle_stats(self.conn, self.uid)["weakest"]["key"], "pin")
+
     def test_start_needs_a_partner_and_one_battle_at_a_time(self):
         with self.assertRaises(BattleError):
             self.start()
@@ -95,7 +151,7 @@ class BattleTest(unittest.TestCase):
         st = self.start()
         me, foe = st["me"], st["foe"]
         self.assertEqual((me["id"], me["level"], me["hp"], me["attack"]), (RATTATA, 1, 30, 8))
-        self.assertEqual((foe["hp"], foe["attack"], foe["rarity"]), (40, 8, "common"))
+        self.assertEqual((foe["hp"], foe["attack"], foe["rarity"]), (40, 12, "common"))
         self.assertNotEqual(foe["id"], RATTATA)
 
     def test_stats_and_foe_scale_with_level_and_rarity(self):
@@ -105,7 +161,7 @@ class BattleTest(unittest.TestCase):
         self.assertEqual(st["me"]["id"], partner.form_for(RATTATA, 10))
         self.assertEqual(st["me"]["rarity"], "uncommon")
         self.assertEqual((st["me"]["hp"], st["me"]["attack"]), (34 + 18, 10 + 3))
-        self.assertEqual((st["foe"]["hp"], st["foe"]["attack"]), (40 + 27, 8 + 2))
+        self.assertEqual((st["foe"]["hp"], st["foe"]["attack"]), (40 + 27, 12 + 3))
 
     def test_legendary_partner_is_sturdier(self):
         self.pick(MEWTWO)
@@ -124,7 +180,7 @@ class BattleTest(unittest.TestCase):
         self.pick()
         st = self.start()
         st = self.hit(self.puzzle(), correct=False)
-        self.assertEqual(st["me"]["cur_hp"], 30 - 8)
+        self.assertEqual(st["me"]["cur_hp"], 30 - 12)
         self.assertEqual(st["last"]["by"], "foe")
 
     def test_mastery_adds_damage_on_matching_tactics_only(self):
@@ -178,42 +234,16 @@ class BattleTest(unittest.TestCase):
             st = self.hit(self.puzzle(tactic), deep=deep, rng=rng)
         return st
 
-    def test_win_can_give_a_bonus_catch(self):
+    def test_win_never_catches_a_pokemon(self):
         self.pick()
-        self.start()
-        st = self.win(rng=Rng(0.0))                       # a roll that passes the catch chance
-        self.assertEqual(st["status"], "won")
-        self.assertIn(st["reward"]["rarity"], ("common", "uncommon", "rare", "legendary"))
-        n = self.conn.execute("SELECT COUNT(*) FROM pokedex_catches WHERE user_id = ?", (self.uid,)).fetchone()[0]
-        self.assertEqual(n, 2)
-        self.assertIsNone(battle.active_battle(self.conn, self.uid))
-        self.assertEqual(battle.record(self.conn, self.uid), {"wins": 1, "losses": 0})
-
-    def test_most_wins_do_not_catch(self):
-        self.pick()
-        self.start()
-        st = self.win(rng=Rng(0.99))
-        self.assertEqual(st["status"], "won")
-        self.assertIsNone(st["reward"])
+        for roll in (0.0, 0.99):
+            self.start()
+            st = self.win(rng=Rng(roll))
+            self.assertEqual(st["status"], "won")
+            self.assertNotIn("reward", st)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pokedex_catches").fetchone()[0], 1)
-
-    def test_catch_pity_after_four_wins(self):
-        self.pick()
-        for _ in range(battle.REWARD_PITY_WINS):
-            self.start()
-            self.assertIsNone(self.win(rng=Rng(0.99))["reward"])
-        self.start()
-        self.assertIsNotNone(self.win(rng=Rng(0.99))["reward"])    # a roll that would normally miss
-
-    def test_catch_daily_cap(self):
-        self.pick()
-        for _ in range(battle.REWARD_DAILY_CAP):
-            self.start()
-            self.assertIsNotNone(self.win(rng=Rng(0.0))["reward"])
-        self.start()
-        st = self.win(rng=Rng(0.0))
-        self.assertEqual(st["status"], "won")
-        self.assertIsNone(st["reward"])
+        self.assertIsNone(battle.active_battle(self.conn, self.uid))
+        self.assertEqual(battle.record(self.conn, self.uid), {"wins": 2, "losses": 0})
 
     def test_loss_keeps_everything(self):
         self.pick()
@@ -222,7 +252,6 @@ class BattleTest(unittest.TestCase):
         while not st or st["status"] == "active":
             st = self.hit(self.puzzle(), correct=False)
         self.assertEqual(st["status"], "lost")
-        self.assertIsNone(st["reward"])
         self.assertIsNone(st["drop"])
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pokedex_catches").fetchone()[0], 1)
         self.assertEqual(battle.record(self.conn, self.uid), {"wins": 0, "losses": 1})

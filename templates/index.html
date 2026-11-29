@@ -397,6 +397,10 @@
   <div id="battle-panel" role="region" aria-labelledby="battle-modal-title">
     <h3 id="battle-modal-title" style="color:#e94560;margin-bottom:4px;">⚔️ Puzzle Battle</h3>
     <div id="battle-record" style="color:#888;font-size:.85em;margin-bottom:10px;"></div>
+    <details id="bt-stats" style="font-size:.85em;color:#ccc;margin-bottom:12px;">
+      <summary style="cursor:pointer;color:#8bb4f0;">📊 Battle stats</summary>
+      <div id="bt-stats-body" style="margin-top:8px;"></div>
+    </details>
     <div id="bt-fighter" style="margin-bottom:12px;"></div>
     <details style="font-size:.8em;color:#ccc;margin-bottom:12px;">
       <summary style="cursor:pointer;color:#8bb4f0;">How battles work</summary>
@@ -406,7 +410,7 @@
         <li>🧠 Solve on the first try after thinking at least 10 seconds: <b>critical hit, 2× damage</b>.</li>
         <li>First try but fast: normal hit. Solved after a miss or with a Hint: weak hit.</li>
         <li>🎯 Every 20 points your partner has in a tactic adds 10% damage on puzzles with that tactic (up to +50%).</li>
-        <li>Win: catch a bonus Pokémon. The beaten Pokémon may also drop food for the tactic you solved most. Critical hits make a drop more likely and bigger. Lose: nothing is lost.</li>
+        <li>Win: the beaten Pokémon may drop food for the tactic you solved most. Critical hits make a drop more likely and bigger. Lose: nothing is lost.</li>
         <li>Feed the food to your partner from the food bag. It adds points to that tactic, and the partner levels up and evolves.</li>
         <li>At most 3 food drops a day. Your partner only grows from battles, not from the Puzzles tab.</li>
       </ul>
@@ -1583,9 +1587,8 @@ function updateBattle(b) {
     queuePopup(`<div style="font-size:3em">🏆</div>
       <div><strong style="color:#ffd700;font-size:1.25em">You beat ${bEsc(b.trainer)}!</strong><br>
       ${bEsc(b.me.name)} won in ${b.turns} turn${b.turns === 1 ? '' : 's'}.</div>`, '#ffd700', 4000);
-    if (b.reward) showCatchNotification(b.reward);
     showFoodDrop(b);
-    chatMsg(`🏆 You won the battle!${b.reward ? ' Bonus catch: ' + b.reward.name + '!' : ''}`, 'ok');
+    chatMsg(`🏆 You won the battle!`, 'ok');
   } else if (b.status === 'lost') {
     queuePopup(`<div style="font-size:3em">😵</div>
       <div><strong style="color:#e94560;font-size:1.2em">${bEsc(b.me.name)} fainted!</strong><br>
@@ -1838,8 +1841,40 @@ function renderBattlePanel(r) {
   document.getElementById('battle-record').textContent =
     `Record: ${r.record.wins} win${r.record.wins === 1 ? '' : 's'} · ${r.record.losses} loss${r.record.losses === 1 ? '' : 'es'}`;
   renderFighter(r);
+  loadBattleStats();
   btCanStart = !!r.partner && !!r.puzzles_installed;
   refreshMatchCount();
+}
+
+// Solve stats for past battles: record, first-try rate per tactic, rating trend, last few fights.
+async function loadBattleStats() {
+  const el = document.getElementById('bt-stats-body');
+  if (!activeProfile) { el.innerHTML = ''; return; }
+  try {
+    const s = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle-stats`).then(x => x.json());
+    if (s.error) { el.textContent = ''; return; }
+    const pct = v => v === null || v === undefined ? '–' : v + '%';
+    const rec = s.record;
+    let html = `<div>🏆 ${rec.won}W · ${rec.lost}L · ${rec.fled} fled · win rate ${pct(rec.win_rate)}</div>
+      <div>🧩 ${s.puzzles} puzzles · first-try ${pct(s.first_try_rate)} · deep-think crits ${pct(s.crit_rate)} · avg think ${s.avg_think_secs === null ? '–' : s.avg_think_secs + 's'}</div>`;
+    if (s.tactics.length) {
+      html += '<table style="margin-top:6px;border-collapse:collapse;width:100%">' + s.tactics.map(t =>
+        `<tr><td style="padding:1px 8px 1px 0">${bEsc(t.label)}</td><td>${t.first_try}/${t.puzzles}</td>` +
+        `<td style="padding-left:8px;color:${t.rate >= 60 ? '#4ecca3' : '#ff9f6b'}">${pct(t.rate)}</td></tr>`).join('') + '</table>';
+    }
+    if (s.weakest) html += `<div style="margin-top:4px;color:#ff9f6b">Weakest: ${bEsc(s.weakest.label)} (${pct(s.weakest.rate)} first try)</div>`;
+    if (s.ratings.length > 1) {
+      const lo = Math.min(...s.ratings), hi = Math.max(...s.ratings), span = Math.max(1, hi - lo);
+      const pts = s.ratings.map((v, i) => `${(i / (s.ratings.length - 1) * 200).toFixed(1)},${(30 - (v - lo) / span * 28).toFixed(1)}`).join(' ');
+      html += `<div style="margin-top:6px">Puzzle rating, last ${s.ratings.length} battles (${lo}–${hi})<br>
+        <svg width="200" height="32" aria-label="rating trend"><polyline points="${pts}" fill="none" stroke="#8e5cd9" stroke-width="2"/></svg></div>`;
+    }
+    if (s.recent.length) {
+      html += '<div style="margin-top:6px">Recent: ' + s.recent.map(b =>
+        `${b.status === 'won' ? '✅' : b.status === 'lost' ? '❌' : '🏃'} ${bEsc(b.trainer || '')} (${b.first_try}/${b.puzzles})`).join(' · ') + '</div>';
+    }
+    el.innerHTML = html;
+  } catch (e) { el.textContent = ''; }
 }
 
 // Who fights: the partner, its battle stats, and its strength radar.

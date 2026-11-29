@@ -10,7 +10,7 @@ see lichess_puzzles.py) is a turn:
   * every wrong move lets the trainer's Pokémon hit back
   * the partner's mastery of the puzzle's core tactic adds damage (see core_tactics.py):
     every MASTERY_STEP points in that tactic is +10%, up to +50%
-First to 0 HP loses. A win sometimes earns a bonus catch and may make the beaten
+First to 0 HP loses. A win never catches a Pokémon; it may make the beaten
 Pokémon drop food of the tactic the player solved most; feeding it to the partner is how it
 grows. A loss costs nothing. Cards are never lost in battle.
 
@@ -25,13 +25,14 @@ import lichess_puzzles
 import puzzle_filters
 import core_tactics
 import partner as partner_mod
-from pokedex import NAMES, RARITY_ORDER, RARITY_POOLS, rarity_of, sprite
+from pokedex import NAMES, RARITY_POOLS, rarity_of, sprite
 
 # Base stats by rarity. Rarity helps, but thinking (crits) matters more.
 BASE = {"common": (30, 8), "uncommon": (34, 10), "rare": (38, 12), "legendary": (42, 14)}
 HP_PER_LEVEL = 2       # the partner gets +2 HP per level and +1 attack every 3 levels
 FOE_HP = 40            # at level 1 a common partner needs ~5 normal hits, or 3 deep-think crits
-FOE_ATTACK = 8         # at level 1 a common partner survives 3 wrong moves; a legendary survives 5
+FOE_ATTACK = 12        # at level 1 a common partner survives 2 wrong moves; a legendary survives 3
+FOE_ATTACK_STEP = 3    # the trainer's Pokémon gets +1 attack every 3 levels
 FOE_HP_PER_LEVEL = 3   # the trainer's Pokémon grows with the partner, so battles stay ~5-8 puzzles
 MASTERY_STEP = 20      # points in a tactic per +10% damage on puzzles of that tactic
 MASTERY_PER_STEP = 0.10
@@ -40,11 +41,6 @@ DROP_BASE = 0.6        # chance a won battle drops food
 DROP_PER_CRIT = 0.1    # ...plus this per critical hit, up to DROP_CRIT_MAX
 DROP_CRIT_MAX = 0.3
 PITY_WINS = 2          # this many wins in a row without food guarantees the next drop
-REWARD_CHANCE = 0.25   # chance a won battle also catches a Pokémon
-REWARD_PITY_WINS = 4   # this many wins in a row without a catch guarantees the next one
-REWARD_DAILY_CAP = 2   # battle catches per local day; extra wins just don't catch
-REWARD_ODDS = (50, 35, 12, 3)   # common, uncommon, rare, legendary
-PREFER_NEW = 0.6
 START_RATING = 1000       # battle puzzle level at the start of a battle (Lichess puzzle rating)
 MIN_PUZZLE_RATING, MAX_PUZZLE_RATING = 500, 1900
 
@@ -125,12 +121,12 @@ def start_battle(conn, user_id, rng=random, filters=None):
     pool = sorted(RARITY_POOLS[me["rarity"]] - {pm["pokemon_id"], me["id"]}) or sorted(RARITY_POOLS["common"])
     foe = _mon(rng.choice(pool), me["level"])
     foe.update({"hp": FOE_HP + FOE_HP_PER_LEVEL * (me["level"] - 1),
-                "attack": FOE_ATTACK + (me["level"] - 1) // 4})
+                "attack": FOE_ATTACK + (me["level"] - 1) // FOE_ATTACK_STEP})
     state = {
         "trainer": rng.choice(TRAINERS),
         "me": dict(me, cur_hp=me["hp"]),
         "foe": dict(foe, cur_hp=foe["hp"]),
-        "turns": 0, "hit_puzzles": [], "log": [], "reward": None, "drop": None, "drop_note": None,
+        "turns": 0, "hit_puzzles": [], "log": [], "drop": None, "drop_note": None,
         "crits": 0, "tactics": {}, "filters": filters, "filters_text": puzzle_filters.describe(filters),
         "rating": max(START_RATING, filters.get("min_elo") or 0),
     }
@@ -148,40 +144,6 @@ def flee(conn, user_id):
     _save(conn, st["id"], st, "fled")
     st["status"] = "fled"
     return st
-
-
-def _maybe_reward(conn, user_id, st, rng):
-    """After a win: maybe catch a Pokémon. Rare on purpose, so collecting stays special."""
-    today = partner_mod.local_today().isoformat()
-    caught_today = conn.execute(
-        "SELECT COUNT(*) FROM battles WHERE user_id = ? AND status = 'won' "
-        "AND json_extract(state, '$.reward.day') = ?", (user_id, today)).fetchone()[0]
-    if caught_today >= REWARD_DAILY_CAP:
-        return None
-    recent = conn.execute(
-        "SELECT json_extract(state, '$.reward.id') FROM battles WHERE user_id = ? AND status = 'won' "
-        "AND id < ? ORDER BY id DESC LIMIT ?", (user_id, st["id"], REWARD_PITY_WINS)).fetchall()
-    due = len(recent) == REWARD_PITY_WINS and all(r[0] is None for r in recent)
-    if not due and rng.random() >= REWARD_CHANCE:
-        return None
-    reward = _roll_reward(conn, user_id, rng)
-    reward["day"] = today
-    return reward
-
-
-def _roll_reward(conn, user_id, rng):
-    rarity = rng.choices(RARITY_ORDER, weights=REWARD_ODDS, k=1)[0]
-    owned = {r[0] for r in conn.execute(
-        "SELECT DISTINCT pokemon_id FROM pokedex_catches WHERE user_id = ?", (user_id,))}
-    pool = sorted(RARITY_POOLS[rarity])
-    unseen = [p for p in pool if p not in owned]
-    if unseen and rng.random() < PREFER_NEW:
-        pool = unseen
-    pid = rng.choice(pool)
-    conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id, caught_by) "
-                 "VALUES (?, ?, NULL, ?)", (user_id, pid, user_id))
-    return {"id": pid, "name": NAMES[pid - 1], "rarity": rarity, "image": sprite(pid),
-            "new": pid not in owned}
 
 
 def _roll_drop(conn, user_id, st, rng):
@@ -224,6 +186,9 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
     st = active_battle(conn, user_id)
     if not st:
         return None
+    # Tag the attempt the caller just logged with this battle, for the stats.
+    conn.execute("UPDATE puzzle_attempts SET battle_id = ? WHERE id = (SELECT MAX(id) FROM puzzle_attempts "
+                 "WHERE user_id = ? AND puzzle_id = ?) AND battle_id IS NULL", (st["id"], user_id, puzzle_id))
     me, foe = st["me"], st["foe"]
     event = {"puzzle_id": puzzle_id}
 
@@ -271,7 +236,6 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
     status = "active"
     if foe["cur_hp"] <= 0:
         status = "won"
-        st["reward"] = _maybe_reward(conn, user_id, st, rng)
         st["drop"], st["drop_note"] = _roll_drop(conn, user_id, st, rng)
         st["log"].append(f"{st['trainer']}'s {foe['name']} fainted. You win!")
     elif me["cur_hp"] <= 0:
@@ -280,3 +244,58 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
     _save(conn, st["id"], st, status)
     st["status"] = status
     return st
+
+
+STATS_MIN_ATTEMPTS = 3   # a tactic needs this many puzzles before it can be called the weakest
+STATS_RATING_BATTLES = 20
+STATS_RECENT = 5
+
+
+def _pct(n, d):
+    return round(100 * n / d) if d else None
+
+
+def battle_stats(conn, user_id):
+    """Solve stats for puzzle battles: record, first-try solves (overall and per tactic), rating trend."""
+    counts = {r[0]: r[1] for r in conn.execute(
+        "SELECT status, COUNT(*) FROM battles WHERE user_id = ? GROUP BY status", (user_id,))}
+    won, lost = counts.get("won", 0), counts.get("lost", 0)
+    # One row per battle puzzle shown: its first try.
+    rows = conn.execute(
+        "SELECT pa.correct, pa.hinted, pa.deep_think, pa.think_ms, p.tactics FROM puzzle_attempts pa "
+        "JOIN puzzles p ON p.id = pa.puzzle_id WHERE pa.user_id = ? AND pa.attempt_no = 1 "
+        "AND p.lichess_id IS NOT NULL", (user_id,)).fetchall()
+    clean = lambda r: bool(r["correct"]) and not r["hinted"]
+    per = {}
+    for r in rows:
+        for k in core_tactics.of_puzzle(r["tactics"]) or ["general"]:
+            d = per.setdefault(k, [0, 0])
+            d[0] += 1
+            d[1] += clean(r)
+    tactics = sorted(({"key": k, "label": core_tactics.LABELS[k], "puzzles": n, "first_try": ok,
+                       "rate": _pct(ok, n)} for k, (n, ok) in per.items()), key=lambda t: -t["puzzles"])
+    rated = [t for t in tactics if t["puzzles"] >= STATS_MIN_ATTEMPTS and t["key"] != "general"]
+    weakest = min(rated, key=lambda t: t["rate"]) if len(rated) > 1 else None
+    finished = conn.execute("SELECT id, status, state FROM battles WHERE user_id = ? AND status IN ('won','lost') "
+                            "ORDER BY id DESC LIMIT ?", (user_id, STATS_RATING_BATTLES)).fetchall()
+    ratings = [json.loads(r["state"]).get("rating") for r in reversed(finished)]
+    per_battle = {r["battle_id"]: (r["n"], r["ok"]) for r in conn.execute(
+        "SELECT battle_id, COUNT(*) n, SUM(correct = 1 AND hinted = 0) ok FROM puzzle_attempts "
+        "WHERE user_id = ? AND battle_id IS NOT NULL AND attempt_no = 1 GROUP BY battle_id", (user_id,))}
+    recent = []
+    for r in conn.execute("SELECT id, status, state FROM battles WHERE user_id = ? AND status != 'active' "
+                          "ORDER BY id DESC LIMIT ?", (user_id, STATS_RECENT)):
+        st = json.loads(r["state"])
+        n, ok = per_battle.get(r["id"], (0, 0))
+        recent.append({"status": r["status"], "trainer": st.get("trainer"), "turns": st.get("turns", 0),
+                       "puzzles": n, "first_try": ok or 0, "crits": st.get("crits", 0)})
+    thinks = [r["think_ms"] for r in rows]
+    return {
+        "record": {"won": won, "lost": lost, "fled": counts.get("fled", 0), "win_rate": _pct(won, won + lost)},
+        "puzzles": len(rows), "first_try": sum(clean(r) for r in rows),
+        "first_try_rate": _pct(sum(clean(r) for r in rows), len(rows)),
+        "crit_rate": _pct(sum(r["deep_think"] for r in rows), len(rows)),
+        "avg_think_secs": round(sum(thinks) / len(thinks) / 1000) if thinks else None,
+        "tactics": tactics, "weakest": weakest,
+        "ratings": [x for x in ratings if x is not None], "recent": recent,
+    }
