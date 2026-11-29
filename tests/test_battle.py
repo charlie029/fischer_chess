@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import battle  # noqa: E402
 import db  # noqa: E402
 import partner  # noqa: E402
+import puzzle_filters  # noqa: E402
 from battle import BattleError  # noqa: E402
 
 RATTATA = 19          # common, evolves at levels 5 and 10
@@ -29,6 +30,7 @@ class Rng(random.Random):
 
 class BattleTest(unittest.TestCase):
     def setUp(self):
+        self._floor, puzzle_filters.ELO_FLOOR = puzzle_filters.ELO_FLOOR, None   # fixtures are low-rated
         self._dir = tempfile.TemporaryDirectory()
         self._old_path = db.DB_PATH
         db.DB_PATH = os.path.join(self._dir.name, "test.db")
@@ -44,6 +46,7 @@ class BattleTest(unittest.TestCase):
         self.conn.commit()
 
     def tearDown(self):
+        puzzle_filters.ELO_FLOOR = self._floor
         self.conn.close()
         db.DB_PATH = self._old_path
         self._dir.cleanup()

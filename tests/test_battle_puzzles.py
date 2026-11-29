@@ -86,6 +86,7 @@ class SelectTest(unittest.TestCase):
 
 class BattlePuzzleTest(unittest.TestCase):
     def setUp(self):
+        self._floor, pf.ELO_FLOOR = pf.ELO_FLOOR, None   # fixtures are low-rated
         self._dir = tempfile.TemporaryDirectory()
         self._old_path = db.DB_PATH
         db.DB_PATH = os.path.join(self._dir.name, "test.db")
@@ -104,6 +105,7 @@ class BattlePuzzleTest(unittest.TestCase):
         self.conn.commit()
 
     def tearDown(self):
+        pf.ELO_FLOOR = self._floor
         self.conn.close()
         db.DB_PATH = self._old_path
         self._dir.cleanup()
@@ -209,6 +211,7 @@ class BattlePuzzleTest(unittest.TestCase):
 
 class FilterTest(unittest.TestCase):
     def setUp(self):
+        self._floor, pf.ELO_FLOOR = pf.ELO_FLOOR, None   # fixtures are low-rated
         self._dir = tempfile.TemporaryDirectory()
         self._old_path = db.DB_PATH
         db.DB_PATH = os.path.join(self._dir.name, "test.db")
@@ -231,6 +234,7 @@ class FilterTest(unittest.TestCase):
         self.conn.commit()
 
     def tearDown(self):
+        pf.ELO_FLOOR = self._floor
         self.conn.close()
         db.DB_PATH = self._old_path
         self._dir.cleanup()
@@ -319,6 +323,21 @@ class FilterTest(unittest.TestCase):
         self.assertEqual(st["filters"], {"min_elo": 1400, "phase": "endgame"})
         self.assertEqual(st["rating"], 1400)       # the level starts at the floor
         self.assertIn("Elo 1400+", st["filters_text"])
+
+
+class EloFloorTest(unittest.TestCase):
+    """Battle filters never go below ELO_FLOOR (1700)."""
+
+    def test_floor_applies(self):
+        self.assertEqual(pf.ELO_FLOOR, 1700)
+        self.assertEqual(pf.DEFAULT_MIN_ELO, 1700)
+        self.assertEqual(pf.clean({}), {"min_elo": 1700})
+        self.assertEqual(pf.clean({"min_elo": ""}), {"min_elo": 1700})
+        self.assertEqual(pf.clean({"min_elo": 1400}), {"min_elo": 1700})    # old saved filters are lifted
+        self.assertEqual(pf.clean({"min_elo": 1750}), {"min_elo": 1750})
+        self.assertEqual(pf.clean({"max_elo": 1800}), {"min_elo": 1700, "max_elo": 1800})
+        with self.assertRaises(pf.FilterError):
+            pf.clean({"max_elo": 1600})
 
 
 class GameInfoTest(unittest.TestCase):

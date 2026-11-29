@@ -7,7 +7,8 @@ pattern; values are always passed as parameters.
 
 import core_tactics
 
-DEFAULT_MIN_ELO = 1700    # what the page starts with; the API itself applies no floor unless asked
+ELO_FLOOR = 1700          # battle puzzles never go below this; a lower or missing Lowest Elo becomes it
+DEFAULT_MIN_ELO = ELO_FLOOR   # what the page starts with
 ELO_LOW, ELO_HIGH = 500, 2800
 
 # (value, label). Values are Lichess theme names, or opening tag families.
@@ -62,11 +63,15 @@ def _elo(raw, name):
 
 
 def clean(raw):
-    """Validate user-chosen filters. Returns only the filters that are set."""
+    """Validate user-chosen filters. Returns the filters that are set; min_elo is always at least ELO_FLOOR."""
     raw = raw if isinstance(raw, dict) else {}
     out = {}
     lo = _elo(raw.get("min_elo"), "Lowest Elo")
     hi = _elo(raw.get("max_elo"), "Highest Elo")
+    if ELO_FLOOR:   # tests can set ELO_FLOOR = None to exercise the filters on easy fixtures
+        lo = max(ELO_FLOOR, lo or 0)
+        if hi is not None and hi < ELO_FLOOR:
+            raise FilterError(f"Highest Elo must be at least {ELO_FLOOR}.")
     if lo is not None:
         out["min_elo"] = lo
     if hi is not None:

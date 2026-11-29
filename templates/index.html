@@ -419,8 +419,8 @@
       <summary style="cursor:pointer;color:#8bb4f0;font-size:.9em;">🎯 Choose your puzzles</summary>
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:10px;font-size:.85em;color:#ccc;">
         <label>Core tactic<br><select id="bt-f-core" style="width:100%"></select></label>
-        <label>Lowest Elo<br><input id="bt-f-min" type="number" min="500" max="2800" step="50" style="width:100%"></label>
-        <label>Highest Elo (optional)<br><input id="bt-f-max" type="number" min="500" max="2800" step="50" placeholder="no limit" style="width:100%"></label>
+        <label>Lowest Elo<br><input id="bt-f-min" type="number" min="1700" max="2800" step="50" style="width:100%"></label>
+        <label>Highest Elo (optional)<br><input id="bt-f-max" type="number" min="1700" max="2800" step="50" placeholder="no limit" style="width:100%"></label>
         <label>Phase<br><select id="bt-f-phase" style="width:100%"></select></label>
         <label>Endgame type<br><select id="bt-f-endgame" style="width:100%"></select></label>
         <label>Opening<br><select id="bt-f-opening" style="width:100%"></select></label>
@@ -1790,7 +1790,7 @@ function renderFilters(r) {
       o[k].map(c => `<option value="${bEsc(c.value)}">${bEsc(c.label)}</option>`).join('');
     el.value = f[k] || '';
   });
-  document.getElementById('bt-f-min').value = f.min_elo ?? '';
+  document.getElementById('bt-f-min').value = Math.max(o.default_min_elo, Number(f.min_elo) || 0);   // old saved filters may sit below the floor
   document.getElementById('bt-f-max').value = f.max_elo ?? '';
   const weak = r.weak_spots || [];
   const wk = document.getElementById('bt-f-weak');
