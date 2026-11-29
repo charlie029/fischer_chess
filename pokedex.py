@@ -49,18 +49,19 @@ COMMON = set(range(1, TOTAL + 1)) - LEGENDARY - RARE - UNCOMMON
 RARITY_POOLS = {"common": COMMON, "uncommon": UNCOMMON, "rare": RARE, "legendary": LEGENDARY}
 RARITY_ORDER = ["common", "uncommon", "rare", "legendary"]
 
-# Odds (%) of each rarity, indexed by puzzle difficulty 0-3.
+# Chance (%) that one puzzle solve catches a Pokémon of each rarity. The rest (39%) catches
+# nothing: it got away. Puzzle type doesn't matter.
+SOLVE_ODDS = {"common": 40, "uncommon": 15, "rare": 5, "legendary": 1}
+RETRY_FACTOR = 0.5              # solved after a wrong move: every chance is halved
+KOTOV_BOOST = ("rare", "legendary")   # listing candidates first doubles these two chances
+
+# Difficulty-based odds, still used by ChessTempo long-think claims (see chesstempo.py).
 FIRST_TRY_ODDS = [
     (80, 18, 2, 0),   # 0: positional / plain capture or check
     (60, 32, 7, 1),   # 1: one real tactic (fork, pin, skewer, trapped piece, promotion)
     (45, 38, 14, 3),  # 2: discovered attack, or a combination of tactics
     (30, 40, 24, 6),  # 3: checkmate
 ]
-RETRY_ODDS = (85, 15, 0, 0)
-
-# Chance that a solve whose roll landed on a rarity actually catches it. Solving alone no
-# longer guarantees a catch: the commoner the roll, the likelier it slips away.
-CATCH_CHANCE = {"common": 0.40, "uncommon": 0.15, "rare": 0.05, "legendary": 1.0}
 
 # When rolling inside a rarity pool, chance to prefer a Pokémon the kid hasn't caught yet.
 PREFER_NEW = 0.5
@@ -95,15 +96,33 @@ def difficulty(tactics_csv):
     return 0
 
 
-def roll(tactics_csv, first_try, caught_ids, rng=random, bonus=0, deep_think=False):
-    """Pick a Pokémon id for a solve. Returns (pokemon_id, rarity).
+def solve_odds(first_try, kotov=False):
+    """Chance (%) of each rarity for one solve, after the retry and Kotov adjustments."""
+    odds = dict(SOLVE_ODDS)
+    if kotov:
+        for r in KOTOV_BOOST:
+            odds[r] *= 2
+    if not first_try:
+        odds = {r: v * RETRY_FACTOR for r, v in odds.items()}
+    return odds
 
-    bonus: process bonuses earned (Kotov). Each rolls one difficulty row higher, capped.
+
+def roll(first_try, caught_ids, rng=random, kotov=False, deep_think=False):
+    """Roll one solve. Returns (pokemon_id, rarity), or None when nothing is caught.
+
+    kotov: listed candidates first -- doubles the rare and legendary chances.
     deep_think: a smaller, time-based reward -- better odds of a Pokémon not yet caught.
     """
-    level = min(difficulty(tactics_csv) + max(0, bonus), len(FIRST_TRY_ODDS) - 1)
-    odds = FIRST_TRY_ODDS[level] if first_try else RETRY_ODDS
-    rarity = rng.choices(RARITY_ORDER, weights=odds, k=1)[0]
+    x = rng.random() * 100
+    rarity = None
+    for r in reversed(RARITY_ORDER):          # legendary first, so its slice is never crowded out
+        p = solve_odds(first_try, kotov)[r]
+        if x < p:
+            rarity = r
+            break
+        x -= p
+    if rarity is None:
+        return None
     pool = sorted(RARITY_POOLS[rarity])
     unseen = [p for p in pool if p not in caught_ids]
     if unseen and rng.random() < (DEEP_THINK_PREFER_NEW if deep_think else PREFER_NEW):
@@ -112,25 +131,25 @@ def roll(tactics_csv, first_try, caught_ids, rng=random, bonus=0, deep_think=Fal
 
 
 def catch_for_puzzle(conn, user_id, puzzle_id, first_try, bonus=0, deep_think=False, rng=random):
-    """Maybe catch a Pokémon for a solved puzzle. At most one roll, and one catch, per puzzle.
+    """Maybe catch a Pokémon for a solved puzzle (SOLVE_ODDS). At most one roll per puzzle.
 
-    The roll picks a rarity, then CATCH_CHANCE decides whether it is actually caught. The roll
-    is spent either way (catch_rolled), so re-solving a puzzle can't re-roll a miss.
+    The roll is spent either way (catch_rolled), so re-solving a puzzle can't re-roll a miss.
+    bonus: Kotov bonuses earned on this solve (any > 0 doubles the rare and legendary chances).
     Returns a dict describing the catch, or None if nothing was caught. Caller commits.
     """
     if conn.execute("SELECT 1 FROM pokedex_catches WHERE caught_by = ? AND puzzle_id = ?",
                     (user_id, puzzle_id)).fetchone():
         return None
-    row = conn.execute("SELECT tactics, catch_rolled FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
+    row = conn.execute("SELECT catch_rolled FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
     if row and row["catch_rolled"]:
         return None
-    tactics = row[0] if row else ""
     caught = {r[0] for r in conn.execute(
         "SELECT DISTINCT pokemon_id FROM pokedex_catches WHERE user_id = ?", (user_id,))}
-    pid, rarity = roll(tactics, first_try, caught, rng=rng, bonus=bonus, deep_think=deep_think)
     conn.execute("UPDATE puzzles SET catch_rolled = 1 WHERE id = ?", (puzzle_id,))
-    if rng.random() >= CATCH_CHANCE[rarity]:
+    hit = roll(first_try, caught, rng=rng, kotov=bonus > 0, deep_think=deep_think)
+    if hit is None:
         return None   # it got away
+    pid, rarity = hit
     try:
         conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id, caught_by) "
                      "VALUES (?, ?, ?, ?)", (user_id, pid, puzzle_id, user_id))
