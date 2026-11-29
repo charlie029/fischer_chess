@@ -657,10 +657,22 @@ function judgeMove(move) {
     return false;
   }
   if (attempts === 3) {
-    showFeedback('Tough one! Saved to Worth a 2nd Look. Keep trying, or go to the next puzzle.', 'info');
-    chatMsg('Tough one! Saved to Worth a 2nd Look. Keep trying, or go to the next puzzle.', 'sys');
+    showFeedback('Tough one! Saved to Worth a 2nd Look and moved to the end of the queue. Keep trying, or go to the next puzzle.', 'info');
+    chatMsg('Tough one! Saved to Worth a 2nd Look and moved to the end of the queue. Keep trying, or go to the next puzzle.', 'sys');
     setPuzzleStatus(p.id, 'bookmarked');
     p.status = 'bookmarked';
+    // Move it to the end of the queue but keep it on the board. Next loads the puzzle that
+    // now fills the slot it left (same as after a solve), and Prev the one before that.
+    const i = puzzles.indexOf(p);
+    if (i !== -1 && solvedGap === null) {
+      puzzles.splice(i, 1);
+      puzzles.push(p);
+      solvedGap = i;
+      idx = puzzles.length - 1;
+      document.getElementById('counter-input').value = idx + 1;
+      document.getElementById('next-btn').disabled = !canGoNext();
+      document.getElementById('prev-btn').disabled = !canGoPrev();
+    }
     return false;
   }
   showFeedback('✗ Try again', 'wrong');
@@ -2035,7 +2047,7 @@ function markSolvedInQueue(p, status) {
     }
     // The board stays on the solved puzzle, but the queue slot it left now holds the next one.
     // Next loads that slot (not slot+1, which skipped a puzzle) and Prev loads the one before it.
-    if (idx === i) solvedGap = i;
+    if (idx === i && solvedGap === null) solvedGap = i;   // a 3-miss move may have set it already
     else if (idx > i) idx--;
     if (idx >= puzzles.length) idx = Math.max(0, puzzles.length - 1);
   }
