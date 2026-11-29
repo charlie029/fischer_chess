@@ -650,22 +650,17 @@ function judgeMove(move) {
   if (!(p.battle && p.step > 0)) explainWrong(p, move);   // the engine hint assumes the start position
   attempts++;
   game.undo();
-  if (attempts >= 3 && p.battle) {
-    showFeedback('Too tough! Here is a new battle puzzle.', 'info');
-    chatMsg('Too tough! Here is a new battle puzzle.', 'sys');
-    setTimeout(loadBattlePuzzle, 1200);
+  // After 3 misses, stay on the puzzle: the player can keep trying or move on with Next.
+  if (attempts === 3 && p.battle) {
+    showFeedback('Tough one! Keep trying, or tap 🎯 Next battle puzzle.', 'info');
+    chatMsg('Tough one! Keep trying, or tap 🎯 Next battle puzzle.', 'sys');
     return false;
   }
-  if (attempts >= 3) {
-    showFeedback('Too tough! Saved to Worth a 2nd Look.', 'info');
-    chatMsg('Too tough! Saved to Worth a 2nd Look.', 'sys');
+  if (attempts === 3) {
+    showFeedback('Tough one! Saved to Worth a 2nd Look. Keep trying, or go to the next puzzle.', 'info');
+    chatMsg('Tough one! Saved to Worth a 2nd Look. Keep trying, or go to the next puzzle.', 'sys');
     setPuzzleStatus(p.id, 'bookmarked');
     p.status = 'bookmarked';
-    // Move to end of queue and advance
-    puzzles.splice(idx, 1);
-    puzzles.push(p);
-    if (idx >= puzzles.length) idx = 0;
-    setTimeout(() => { attempts = 0; loadPuzzle(); }, 1200);
     return false;
   }
   showFeedback('✗ Try again', 'wrong');
