@@ -18,3 +18,6 @@ stockfish/
 # Player stats (generated)
 player_stats/
 *.csv
+
+# Browser verification screenshots
+verify/out/

@@ -3,7 +3,8 @@
 import os
 import sqlite3
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fischer.db")
+# FISCHER_DB points the app at another database file (verify/verify.py uses a throwaway copy).
+DB_PATH = os.environ.get("FISCHER_DB") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "fischer.db")
 
 
 def get_db():

@@ -1,0 +1,103 @@
+# Fischer Chess feature map
+
+How to reach every feature, in the UI and in the code. It is written for agents (and people) who
+need to find a feature, drive it in a browser, or check a change with `verify/verify.py`.
+Code is named by function, not line number, so search for the name. **When you add or move a
+feature, update this file in the same commit.**
+
+## Getting in
+
+| Step | UI | Notes |
+|---|---|---|
+| Site password | `/login`, field `input[name=password]`, Enter | Password is `FISCHER_PASSWORD` (default `fischer`). verify.py sets a random one. |
+| Pick a player | `#user-select` → `#user-login-btn` ("Go") | `loginUser()`. The choice is saved in `localStorage.fischer_user`, so a reload skips this step. Clear it to switch users. |
+| New player | `#user-create-btn` | Two `prompt()` dialogs: username, then Chess.com name. |
+| Sign off | `#sign-off-btn` | `signOff()` |
+| Tabs | `#tab-puzzles`, `#tab-battle` | `setTab()`. The `.puzzles-only` controls hide on the Battle tab. |
+
+Players in the local `fischer.db`: **bobby** (105 queued puzzles, no partner) and **alex**
+(7 puzzles, partner Pidgeotto). The public server has Lin, bobhill67 and ak47.
+
+## Page state an agent can read
+
+`templates/index.html` is one page with all its JavaScript inline. Its top-level variables can be
+read with Playwright's `page.evaluate()`:
+
+| Variable | Meaning |
+|---|---|
+| `puzzles`, `idx` | The queue and the slot on the board (`puzzles[idx]`). In a battle, `puzzles` holds just the one battle puzzle. |
+| `game` | chess.js game for the board. `game.moves({verbose: true})` lists legal moves. |
+| `current` | The puzzle being played. `current.waiting` is true while the opponent's setup move plays. |
+| `attempts`, `solved` | Wrong tries on this puzzle, and whether it is solved. |
+| `solvedGap` | After a solve or the 3rd miss: the slot that Next loads. |
+| `battleState` | The battle from the server: `status`, `me.cur_hp`, `foe.attack`, `log`... |
+| `activeProfile`, `activeTab` | Signed-in player, and `'puzzles'` or `'battle'`. |
+
+A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A battle puzzle also has
+`battle: true`, `line[]` (the moves to find) and `step`.
+
+## Puzzles tab
+
+| Feature | How to reach it | Code |
+|---|---|---|
+| Board, drag a move | `#board` (chessboard.js, pieces are `#board img`) | `onDrop()` → `judgeMove()` |
+| Type a move | `#chat-input` (SAN `Nf3` or UCI `g1f3`) + `#chat-send` | `handleChatMove()` → `judgeMove()` |
+| Result text | `#feedback` under the board; log in `#chat-messages` | `showFeedback()`, `chatMsg()` |
+| Wrong move | Any non-solution move | `judgeMove()`: logs via `postAttempt()`, explains via `explainWrong()` |
+| **3rd wrong move** | 3 wrong moves on one puzzle | `judgeMove()`, the `attempts === 3` branch: saves to Worth a 2nd Look, moves the puzzle to the end of the queue, **stays on the board** |
+| Solve | Best or acceptable move | `judgeMove()` → `recordSolve()` → `markSolvedInQueue()` |
+| Catch a Pokémon | Comes with a solve (40/15/5/1 %) | Server: `pokedex.catch_for_puzzle()`. Page: `showCatchNotification()` |
+| Prev / Next / jump | `#prev-btn`, `#next-btn`, `#counter-input` | `canGoNext()`, `canGoPrev()`, `loadPuzzle()` |
+| Hint, Candidates (Kotov) | `#hint-btn`, `#cand-btn` | Kotov is scored server-side in `db._insert_attempt()` |
+| Skip, bookmark | `#archive-btn`, `#bookmark-btn` | `setPuzzleStatus()` |
+| Engine | `#engine-btn` (Stockfish in the browser, unlocked after a solve) | `startAnalysis()` |
+| Stats, Trends | `#stats-btn`, `#trends-btn` (modals) | `/api/db/users/<u>/stats`, `/trends` |
+| Import | `#import-chesscom-btn` (modal `#chesscom-modal`), `#import-local-btn` | Import also generates puzzles |
+| Header | `#streak-display`, `#egg-widget`, `#partner-card` | Daily egg: `pokedex.hatch_daily_egg()` |
+
+## Puzzle Battle tab
+
+| Feature | How to reach it | Code |
+|---|---|---|
+| Panel | `#battle-panel`: record `#battle-record`, fighter `#bt-fighter` | `renderBattlePanel()`, `renderFighter()` |
+| Battle stats | `#bt-stats` (click its `summary` to open), body `#bt-stats-body` | `loadBattleStats()` → `battle.battle_stats()` |
+| Filters | `#bt-f-min` (Lowest Elo, floor 1700), `#bt-f-max`, selects `#bt-f-<key>`, `#bt-f-weak`, `#bt-f-reset` | `renderFilters()`, `readFilters()`. Server: `puzzle_filters.clean()` |
+| Start | `#bt-start` (needs a partner and installed Lichess puzzles) | `battle.start_battle()` |
+| Battle HUD | `#battle-hud`: HP bars, log, `#bt-puzzle` (new or next puzzle), `#bt-flee` | `renderBattleHud()`, `loadBattlePuzzle()` |
+| Attack / get hit | Solve = attack; wrong move = the foe hits back | Server: `battle.on_attempt()`. Page: `updateBattle()` |
+| 3rd wrong move | Stays on the puzzle; message points to 🎯 Next battle puzzle | `judgeMove()`, the `attempts === 3 && p.battle` branch |
+| Win / lose | Foe or partner at 0 HP | `updateBattle()`: win → `showFoodDrop()`; loss → fainted popup |
+| Partner | `#partner-choose`, `#partner-strength` on the Puzzles header | `partner.py` |
+
+## Other pages
+
+| Page | URL | Template |
+|---|---|---|
+| Player profile: Pokédex, badges, trades | `/player/<username>` (`#user-profile-link`) | `player.html` |
+| Loss analysis | `/analysis/<username>` | `analysis.html` |
+
+## Where the game numbers live
+
+| Rule | File and name |
+|---|---|
+| Catch odds per solve, retry halving, Kotov boost | `pokedex.py`: `SOLVE_ODDS`, `RETRY_FACTOR`, `KOTOV_BOOST` |
+| Daily egg odds | `pokedex.py`: `egg_odds()` |
+| Partner and foe HP/attack, damage, food drops | `battle.py`: `BASE`, `FOE_*`, `DROP_*`, `on_attempt()` |
+| Battle puzzle level | `battle.py`: `START_RATING`, `MIN/MAX_PUZZLE_RATING`, `lichess_puzzles.pick_puzzle()` |
+| Lowest Elo floor | `puzzle_filters.py`: `ELO_FLOOR`. Also hardcoded in `index.html` (`#bt-f-min` `min=`, `renderFilters()` fallback) |
+| Levels and evolution | `partner.py`: `xp_for_level()`, `EVOLVE_AT` |
+
+## Checking a change in the browser
+
+```bash
+python3 verify/verify.py            # all scenarios; screenshots in verify/out/<time>/
+python3 verify/verify.py --list
+python3 verify/verify.py -s three-miss --headed
+```
+
+It runs a throwaway copy of the app (free port, copy of `fischer.db`, random password), so your
+data is never touched. In that copy only, the battle player's partner is raised to level 10 so it
+survives 3 wrong moves. Scenarios live in `verify/scenarios.mjs`. To add one, call
+`scenario(name, description, async page => { ... })`, check real page state with `check()`, and
+return `{detail, shots: [await shot(page, name)]}`. **Make sure a new check fails on the old code**
+before you trust it to pass on the new code.

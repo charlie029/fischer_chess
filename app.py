@@ -1304,4 +1304,5 @@ if __name__ == "__main__":
     # Loopback by default so a local run isn't reachable from the LAN. A server deploy
     # must opt in to a wider bind explicitly via FISCHER_HOST.
     app.run(debug=os.environ.get('FLASK_DEBUG', 'false').lower() == 'true',
-            host=os.environ.get('FISCHER_HOST', '127.0.0.1'), port=5001)
+            host=os.environ.get('FISCHER_HOST', '127.0.0.1'),
+            port=int(os.environ.get('FISCHER_PORT', '5001')))
