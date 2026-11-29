@@ -74,6 +74,10 @@ def init_db():
     # 1 once a solved_retry puzzle has had its one comeback; it then leaves the queue.
     if "retry_done" not in cols:
         conn.execute("ALTER TABLE puzzles ADD COLUMN retry_done INTEGER NOT NULL DEFAULT 0")
+    # 1 once a solve has rolled for a catch, whether or not it caught (so a miss can't be re-rolled).
+    if "catch_rolled" not in cols:
+        conn.execute("ALTER TABLE puzzles ADD COLUMN catch_rolled INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE puzzles SET catch_rolled = 1 WHERE status IN ('solved_first_try', 'solved_retry')")
 
     # Badges table
     conn.execute("""CREATE TABLE IF NOT EXISTS badges (

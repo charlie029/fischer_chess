@@ -1825,7 +1825,7 @@ function refreshMatchCount() {
 document.getElementById('bt-filters').addEventListener('input', refreshMatchCount);
 document.getElementById('bt-f-reset').addEventListener('click', () => {
   localStorage.removeItem(BT_FILTER_KEY());
-  const o = {default_min_elo: Number(document.getElementById('bt-f-min').dataset.def || 1400)};
+  const o = {default_min_elo: Number(document.getElementById('bt-f-min').dataset.def || 1700)};
   BT_SELECTS.forEach(k => { document.getElementById('bt-f-' + k).value = ''; });
   document.getElementById('bt-f-min').value = o.default_min_elo;
   document.getElementById('bt-f-max').value = '';

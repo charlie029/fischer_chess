@@ -58,6 +58,10 @@ FIRST_TRY_ODDS = [
 ]
 RETRY_ODDS = (85, 15, 0, 0)
 
+# Chance that a solve whose roll landed on a rarity actually catches it. Solving alone no
+# longer guarantees a catch: the commoner the roll, the likelier it slips away.
+CATCH_CHANCE = {"common": 0.40, "uncommon": 0.15, "rare": 0.05, "legendary": 1.0}
+
 # When rolling inside a rarity pool, chance to prefer a Pokémon the kid hasn't caught yet.
 PREFER_NEW = 0.5
 DEEP_THINK_PREFER_NEW = 0.85
@@ -107,20 +111,26 @@ def roll(tactics_csv, first_try, caught_ids, rng=random, bonus=0, deep_think=Fal
     return rng.choice(pool), rarity
 
 
-def catch_for_puzzle(conn, user_id, puzzle_id, first_try, bonus=0, deep_think=False):
-    """Catch a Pokémon for a solved puzzle. At most one catch per puzzle.
+def catch_for_puzzle(conn, user_id, puzzle_id, first_try, bonus=0, deep_think=False, rng=random):
+    """Maybe catch a Pokémon for a solved puzzle. At most one roll, and one catch, per puzzle.
 
-    Returns a dict describing the catch, or None if this puzzle already caught one.
-    Caller commits.
+    The roll picks a rarity, then CATCH_CHANCE decides whether it is actually caught. The roll
+    is spent either way (catch_rolled), so re-solving a puzzle can't re-roll a miss.
+    Returns a dict describing the catch, or None if nothing was caught. Caller commits.
     """
     if conn.execute("SELECT 1 FROM pokedex_catches WHERE caught_by = ? AND puzzle_id = ?",
                     (user_id, puzzle_id)).fetchone():
         return None
-    row = conn.execute("SELECT tactics FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
+    row = conn.execute("SELECT tactics, catch_rolled FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
+    if row and row["catch_rolled"]:
+        return None
     tactics = row[0] if row else ""
     caught = {r[0] for r in conn.execute(
         "SELECT DISTINCT pokemon_id FROM pokedex_catches WHERE user_id = ?", (user_id,))}
-    pid, rarity = roll(tactics, first_try, caught, bonus=bonus, deep_think=deep_think)
+    pid, rarity = roll(tactics, first_try, caught, rng=rng, bonus=bonus, deep_think=deep_think)
+    conn.execute("UPDATE puzzles SET catch_rolled = 1 WHERE id = ?", (puzzle_id,))
+    if rng.random() >= CATCH_CHANCE[rarity]:
+        return None   # it got away
     try:
         conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id, caught_by) "
                      "VALUES (?, ?, ?, ?)", (user_id, pid, puzzle_id, user_id))

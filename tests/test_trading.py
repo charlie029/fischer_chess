@@ -15,6 +15,12 @@ from trading import TradeError  # noqa: E402
 PIKACHU, MEWTWO, EEVEE, MAGIKARP = 25, 150, 133, 129
 
 
+class AlwaysCatch(__import__("random").Random):
+    """random() is always 0.0, so every catch roll succeeds (rarity picks are deterministic too)."""
+    def random(self):
+        return 0.0
+
+
 class TradingTest(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
@@ -173,12 +179,12 @@ class TradingTest(unittest.TestCase):
         self.conn.execute("INSERT INTO puzzles (user_id, game_id, fen, tactics) "
                           "VALUES (?, ?, 'x', 'fork')", (self.uid["bobby"], gid))
         pz = self.conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        first = pokedex.catch_for_puzzle(self.conn, self.uid["bobby"], pz, True)
+        first = pokedex.catch_for_puzzle(self.conn, self.uid["bobby"], pz, True, rng=AlwaysCatch(1))
         self.conn.commit()
         self.assertIsNotNone(first)
         tid = self.propose("bobby", "lin", [first["id"]], [])
         trading.accept_trade(self.conn, tid, "lin")
-        self.assertIsNone(pokedex.catch_for_puzzle(self.conn, self.uid["bobby"], pz, True))
+        self.assertIsNone(pokedex.catch_for_puzzle(self.conn, self.uid["bobby"], pz, True, rng=AlwaysCatch(1)))
 
     def test_pokedex_reflects_trade(self):
         self.give_card("lin", MEWTWO)

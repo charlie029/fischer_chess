@@ -199,7 +199,7 @@ class BattlePuzzleTest(unittest.TestCase):
         bad = c.post("/api/db/users/bobby/battle/filter-count", json={"filters": {"phase": "nope"}})
         self.assertEqual(bad.status_code, 400)
         info = c.get("/api/db/users/bobby/battle").get_json()
-        self.assertEqual(info["filter_options"]["default_min_elo"], 1400)
+        self.assertEqual(info["filter_options"]["default_min_elo"], 1700)
         self.assertEqual(info["weak_spots"], [])
         self.assertEqual(c.get("/api/lichess/game/bad!id").status_code, 400)
         started = c.post("/api/db/users/bobby/battle", json={"pokemon_id": 19, "filters": {"min_elo": 3000}})

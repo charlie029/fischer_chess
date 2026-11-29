@@ -7,7 +7,7 @@ pattern; values are always passed as parameters.
 
 import core_tactics
 
-DEFAULT_MIN_ELO = 1400    # what the page starts with; the API itself applies no floor unless asked
+DEFAULT_MIN_ELO = 1700    # what the page starts with; the API itself applies no floor unless asked
 ELO_LOW, ELO_HIGH = 500, 2800
 
 # (value, label). Values are Lichess theme names, or opening tag families.
