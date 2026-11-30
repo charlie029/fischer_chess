@@ -63,10 +63,11 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Battle stats | `#bt-stats` (click its `summary` to open), body `#bt-stats-body` | `loadBattleStats()` → `battle.battle_stats()` |
 | Filters | `#bt-f-min` (Lowest Elo, floor 1700), `#bt-f-max`, selects `#bt-f-<key>`, `#bt-f-weak`, `#bt-f-reset` | `renderFilters()`, `readFilters()`. Server: `puzzle_filters.clean()` |
 | Start | `#bt-start` (needs a partner and installed Lichess puzzles) | `battle.start_battle()` |
-| Battle HUD | `#battle-hud`: HP bars, log, `#bt-puzzle` (new or next puzzle), `#bt-flee` | `renderBattleHud()`, `loadBattlePuzzle()` |
+| Battle arena | `#battle-hud` → `#bt-arena`: foe `#bt-foe-img` (front sprite, top right), partner `#bt-me-img` (back sprite, bottom left), name boxes with HP (`#bt-foe-hptext`, `#bt-me-hptext`); below it the log, `#bt-puzzle` (new or next puzzle), `#bt-flee` | `renderBattleHud()`, `loadBattlePuzzle()`. Sprites: `static/pokedex/anim/<id>.gif` and `anim/back/<id>.gif` (still PNG with reduced motion or if a GIF fails) |
+| Hit animation | Every solve or wrong move: the attacker lunges, star burst, damage number (`.bta-dmg`), HP bar slides; a crit adds "Critical hit!" and a shake; a Pokémon at 0 HP sinks away (`.bta-faint`) before the battle closes | `playBattleHit()`, called from `updateBattle()` |
 | Attack / get hit | Solve = attack; wrong move = the foe hits back | Server: `battle.on_attempt()`. Page: `updateBattle()` |
 | 3rd wrong move | Stays on the puzzle; message points to 🎯 Next battle puzzle | `judgeMove()`, the `attempts === 3 && p.battle` branch |
-| Win / lose | Foe or partner at 0 HP | `updateBattle()`: win → `showFoodDrop()`; loss → fainted popup |
+| Win / lose | Foe or partner at 0 HP | `updateBattle()`: the faint plays in the arena first, then win → `showFoodDrop()`; loss → fainted popup and the message under the board says so |
 | Partner | `#partner-choose`, `#partner-strength` on the Puzzles header | `partner.py` |
 
 ## Other pages
@@ -93,6 +94,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 python3 verify/verify.py            # all scenarios; screenshots in verify/out/<time>/
 python3 verify/verify.py --list
 python3 verify/verify.py -s three-miss --headed
+VERIFY_FRAMES=1 python3 verify/verify.py -s battle-arena   # also streams animation frames
 ```
 
 It runs a throwaway copy of the app (free port, copy of `fischer.db`, random password), so your

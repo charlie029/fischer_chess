@@ -148,6 +148,116 @@ scenario('battle-three-miss', 'Battle: 3 wrong moves keep the same battle puzzle
   return { detail: `stayed on #${start.id} after ${moves.length} misses (${hp})`, shots };
 });
 
+// Solve the battle puzzle on the board by playing its line (the opponent's replies play themselves).
+async function solveBattle(page) {
+  for (let i = 0; i < 12; i++) {
+    await page.waitForFunction(() => !(current && current.waiting), null, { timeout: 10000 });
+    const uci = await page.evaluate(() => solved ? null : puzzles[idx].line[puzzles[idx].step]);
+    if (!uci) return;
+    await page.fill('#chat-input', uci);
+    await page.click('#chat-send');
+    await page.waitForTimeout(400);
+  }
+  throw new Fail('could not finish the battle puzzle');
+}
+
+// Optional: VERIFY_FRAMES=1 streams frames of the real animation while action() runs (Chrome
+// screencast), into frames-<name>/ with the arena's box, for turning into a GIF.
+async function frames(page, name, action, ms = 1800) {
+  if (!env.VERIFY_FRAMES) return action();
+  const fs = await import('fs');
+  const dir = path.join(OUT, 'frames-' + name);
+  fs.mkdirSync(dir, { recursive: true });
+  const cdp = await page.context().newCDPSession(page);
+  const got = [];
+  cdp.on('Page.screencastFrame', async f => {
+    got.push({ data: f.data, t: f.metadata.timestamp });
+    await cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
+  });
+  await cdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 });
+  const result = await action();
+  await page.waitForTimeout(ms);
+  const box = await page.locator('#battle-hud').boundingBox();
+  await cdp.send('Page.stopScreencast');
+  got.forEach((f, k) => fs.writeFileSync(path.join(dir, `${String(k).padStart(3, '0')}.png`), Buffer.from(f.data, 'base64')));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ box, times: got.map(f => f.t),
+    viewport: page.viewportSize() }));
+  return result;
+}
+
+scenario('battle-arena', 'arena: sprites load, a solve hits, a miss gets hit back, the partner faints at 0 HP', async page => {
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.click('#tab-battle');
+  await page.waitForFunction(() => battleState !== undefined, null, { timeout: 10000 });
+  // Start fresh at full HP: run away from a battle an earlier scenario left open.
+  if (await page.evaluate(() => !!(battleState && battleState.status === 'active'))) {
+    page.once('dialog', d => d.accept());
+    await page.click('#bt-flee');
+    await page.waitForFunction(() => !(battleState && battleState.status === 'active'), null, { timeout: 10000 });
+    await page.waitForTimeout(2700);   // leaveBattlePuzzles() redraws the tab after 2.5s
+  }
+  await page.waitForSelector('#bt-start', { state: 'visible', timeout: 10000 });
+  await page.click('#bt-start');
+  await page.waitForFunction(() => battleState && battleState.status === 'active', null, { timeout: 10000 });
+  await page.waitForSelector('#bt-arena', { state: 'visible', timeout: 10000 });
+  const sprites = await page.evaluate(() => ['bt-me-img', 'bt-foe-img'].map(id => {
+    const i = document.getElementById(id); return { src: i.getAttribute('src'), w: i.naturalWidth, shown: i.clientWidth }; }));
+  check(sprites[0].src.includes('/anim/back/') && sprites[1].src.includes('/anim/'), `not the animated sprites: ${sprites.map(x => x.src)}`);
+  check(sprites.every(x => x.w > 0 && x.shown > 0), `a sprite did not load: ${JSON.stringify(sprites)}`);
+  await page.evaluate(() => document.getElementById('battle-hud').scrollIntoView({ block: 'start' }));
+  const shots = [await shot(page, 'battle-arena-start')];
+
+  // A solve: the foe's HP text drops and a damage number appears.
+  await page.click('#bt-puzzle');
+  await page.waitForFunction(() => puzzles.length && puzzles[0].battle, null, { timeout: 15000 });
+  await puzzleReady(page);
+  const firstId = (await state(page)).id;
+  const foeHp0 = await page.evaluate(() => battleState.foe.cur_hp);
+  // Record every damage number the arena shows (they vanish after a second).
+  await page.evaluate(() => {
+    window.__dmg = [];
+    new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+      if (n.classList && n.classList.contains('bta-dmg')) window.__dmg.push({ cls: n.className, text: n.textContent });
+    }))).observe(document.getElementById('battle-hud'), { childList: true, subtree: true });
+  });
+  await frames(page, 'hit', async () => {
+    await solveBattle(page);
+    await page.waitForFunction(() => window.__dmg.length > 0, null, { timeout: 5000 })
+      .catch(() => { throw new Fail('no damage number after a solve'); });
+    await page.waitForTimeout(250);
+    shots.push(await shot(page, 'battle-arena-hit'));
+  });
+  const foeHp1 = await page.evaluate(() => battleState.foe.cur_hp);
+  const foeText = await page.textContent('#bt-foe-hptext').catch(() => '');
+  check(foeHp1 < foeHp0, `foe HP did not drop (${foeHp0} -> ${foeHp1})`);
+  check(foeText.includes(`HP ${foeHp1}/`) || (await page.evaluate(() => battleState.status)) !== 'active', `foe box says "${foeText}", server says ${foeHp1}`);
+
+  // Misses until the partner faints: the foe hits back each time, then the faint plays.
+  if ((await page.evaluate(() => battleState.status)) !== 'active') return { detail: 'won on the first solve', shots };
+  await page.click('#bt-puzzle');
+  await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, firstId, { timeout: 15000 });
+  await puzzleReady(page);
+  let misses = 0, sawOuch = false, sawFaint = false;
+  for (; misses < 12; misses++) {
+    if (misses === 0) await frames(page, 'ouch', () => wrongMove(page, misses));
+    else await wrongMove(page, misses);
+    sawOuch = sawOuch || await page.evaluate(() => window.__dmg.some(d => d.cls.includes('ouch')));
+    if ((await page.evaluate(() => battleState.status)) === 'lost') {
+      sawFaint = await page.waitForSelector('.bta-mon.me.bta-faint', { timeout: 2000 }).then(() => true).catch(() => false);
+      shots.push(await shot(page, 'battle-arena-faint'));
+      break;
+    }
+  }
+  check(sawOuch, 'no "foe hits back" damage number on a miss');
+  check(sawFaint, 'the partner did not faint in the arena');
+  const fb = await page.textContent('#feedback');
+  check(/fainted/.test(fb) && !/Keep trying/.test(fb), `after the faint the message says: ${fb}`);
+  await page.waitForFunction(() => document.getElementById('battle-hud').style.display === 'none', null, { timeout: 5000 })
+    .catch(() => { throw new Fail('the arena stayed up after the battle ended'); });
+  return { detail: `hit ${foeHp0}->${foeHp1}, fainted after ${misses + 1} misses, message: "${fb.trim()}"`, shots };
+});
+
 // --- runner -----------------------------------------------------------------------------------
 
 if (process.argv.includes('--list')) {
@@ -161,7 +271,7 @@ const browser = await chromium.launch({ headless: !env.VERIFY_HEADED });
 let failed = 0;
 for (const [name, s] of Object.entries(scenarios)) {
   if (only.length && !only.includes(name)) continue;
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: Number(env.VERIFY_WIDTH) || 1280, height: 900 } });   // VERIFY_WIDTH=390: phone
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

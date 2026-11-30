@@ -21,3 +21,6 @@ player_stats/
 
 # Browser verification screenshots
 verify/out/
+
+# Design mockups (not part of the app)
+mockups/
