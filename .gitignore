@@ -24,3 +24,8 @@ verify/out/
 
 # Design mockups (not part of the app)
 mockups/
+node_modules/
+page.js
+fixture.db
+verify-out/
+!verify/fixture_lichess_puzzles.csv

@@ -1,0 +1,55 @@
+# Runs on every push and pull request. A red check means: don't deploy this commit.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt pytest
+
+      - name: Python tests
+        run: python -m pytest tests -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+
+      - name: Page script parses
+        run: |
+          python - <<'EOF'
+          import re
+          h = open("templates/index.html").read()
+          open("page.js", "w").write("\n".join(re.findall(r"<script>(.*?)</script>", h, re.S)))
+          EOF
+          node --check page.js
+
+      - name: Browser checks (verify/verify.py on a stand-in database)
+        run: |
+          python verify/make_fixture_db.py fixture.db
+          python verify/verify.py --db fixture.db --out verify-out
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-screenshots
+          path: verify-out/
+          retention-days: 14
