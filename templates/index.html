@@ -247,7 +247,9 @@
   .bta-mon img { image-rendering:pixelated; display:block; }
   .bta-box { position:absolute; background:#f4efd8; color:#222; border:3px solid #3a3a4a; border-radius:10px; padding:5px 12px 4px;
              min-width:190px; box-shadow:3px 3px 0 #0006; font-size:.9em; }
-  .bta-box.foe { left:16px; top:16px; } .bta-box.me { right:16px; bottom:16px; }
+  /* Each box sits beside its own Pokémon: the foe's left of the foe, yours right of yours. */
+  .bta-box.foe { right:calc(8% + 185px); top:20px; } .bta-box.me { left:calc(6% + 215px); bottom:20px; }
+  .bta-you { display:inline-block; background:#4ecca3; color:#10301f; font-size:.7em; font-weight:800; border-radius:4px; padding:0 4px; margin-left:4px; vertical-align:middle; }
   .bta-box .bt-sub { color:#555; } .bta-box .bt-hp { background:#555; }
   .bta-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; border:1px solid #0005; vertical-align:middle; }
   .bta-dmg { position:absolute; font-weight:900; font-size:1.6em; color:#fff; pointer-events:none; z-index:4;
@@ -273,7 +275,7 @@
   .bta-info { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:8px; }
   @media (max-width: 600px) {
     .bta { height:210px; } .bta-box { min-width:0; max-width:56%; font-size:.78em; padding:4px 8px; } .bta-box .bt-hp { width:100%; }
-    .bta-box.foe { left:8px; top:8px; } .bta-box.me { right:8px; bottom:8px; }
+    .bta-box.foe { right:calc(4% + 125px); top:8px; max-width:calc(96% - 135px); } .bta-box.me { left:calc(2% + 140px); bottom:8px; max-width:calc(98% - 150px); }
     .bta-pad.foe { top:100px; width:120px; right:4%; } .bta-pad.me { width:150px; left:2%; }
     .bta-mon { width:140px; } .bta-mon.foe { right:calc(4% - 10px); bottom:calc(210px - 120px); } .bta-mon.me { left:2%; }
   }
@@ -1635,7 +1637,7 @@ function renderBattleHud(opts = {}) {
       <div class="bta-mon foe"><img id="bt-foe-img" src="${btaSprite(foe, false)}" alt="${bEsc(b.trainer)}'s ${bEsc(foe.name)}"></div>
       <div class="bta-mon me"><img id="bt-me-img" src="${btaSprite(me, true)}" alt="Your ${bEsc(me.name)}"></div>
       ${btaBox('foe', foe, `${bEsc(b.trainer)}'s ${bEsc(foe.name)}`, from.foe)}
-      ${btaBox('me', me, bEsc(me.name), from.me)}
+      ${btaBox('me', me, `${bEsc(me.name)}<span class="bta-you">YOU</span>`, from.me)}
     </div>
     <div class="bta-info">
       <span class="bt-sub">⚔️ ATK ${me.attack}${b.rating ? ` · 🎯 puzzle level ${b.rating}` : ''}${b.filters_text ? ` · ${bEsc(b.filters_text)}` : ''}</span>

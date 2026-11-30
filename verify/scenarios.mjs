@@ -258,6 +258,56 @@ scenario('battle-arena', 'arena: sprites load, a solve hits, a miss gets hit bac
   return { detail: `hit ${foeHp0}->${foeHp1}, fainted after ${misses + 1} misses, message: "${fb.trim()}"`, shots };
 });
 
+scenario('battle-win', 'solve until the foe faints: only the foe HP drops, and the arena shows it on the foe', async page => {
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.click('#tab-battle');
+  await page.waitForFunction(() => battleState !== undefined, null, { timeout: 10000 });
+  if (await page.evaluate(() => !!(battleState && battleState.status === 'active'))) {
+    page.once('dialog', d => d.accept());
+    await page.click('#bt-flee');
+    await page.waitForFunction(() => !(battleState && battleState.status === 'active'), null, { timeout: 10000 });
+    await page.waitForTimeout(2700);
+  }
+  await page.click('#bt-start');
+  await page.waitForFunction(() => battleState && battleState.status === 'active', null, { timeout: 10000 });
+  await page.evaluate(() => {
+    window.__log = [];
+    new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+      if (n.classList && n.classList.contains('bta-dmg')) {
+        const r = n.getBoundingClientRect(), foe = document.getElementById('bt-foe-img').getBoundingClientRect();
+        window.__log.push({ text: n.textContent, cls: n.className, onFoe: Math.abs(r.left - foe.left) < 160 && r.top < foe.bottom + 40,
+          meText: document.getElementById('bt-me-hptext').textContent, foeText: document.getElementById('bt-foe-hptext').textContent,
+          server: { me: battleState.me.cur_hp, foe: battleState.foe.cur_hp, by: battleState.last && battleState.last.by } });
+      }
+    }))).observe(document.getElementById('battle-hud'), { childList: true, subtree: true });
+  });
+  const meStart = await page.evaluate(() => battleState.me.cur_hp);
+  let lastId = null, rounds = 0, sawFinal = null;
+  for (; rounds < 15; rounds++) {
+    await page.click('#bt-puzzle');
+    await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, lastId, { timeout: 15000 });
+    await puzzleReady(page);
+    lastId = (await state(page)).id;
+    await solveBattle(page);
+    await page.waitForTimeout(500);
+    if ((await page.evaluate(() => battleState.status)) === 'won') {
+      sawFinal = await page.evaluate(() => ({ foeText: (document.getElementById('bt-foe-hptext') || {}).textContent,
+                                              meText: (document.getElementById('bt-me-hptext') || {}).textContent }));
+      await shot(page, 'battle-win-final');
+      break;
+    }
+    await page.waitForTimeout(700);
+  }
+  const log = await page.evaluate(() => window.__log);
+  console.log(JSON.stringify({ meStart, log, sawFinal }, null, 1));
+  check(sawFinal, `no win after ${rounds} solves`);
+  check(log.every(l => l.server.by === 'me' && l.onFoe), 'a solve damage number appeared on my Pokémon');
+  check(log.every(l => l.meText === `HP ${meStart}/` + l.meText.split('/')[1]), 'my HP box changed during a run of solves');
+  return { detail: `won in ${rounds + 1} solves; my HP stayed ${meStart}; final boxes ${JSON.stringify(sawFinal)}`,
+           shots: [path.join(OUT, 'battle-win-final.png')] };
+});
+
 // --- runner -----------------------------------------------------------------------------------
 
 if (process.argv.includes('--list')) {
