@@ -189,10 +189,12 @@ scenario('battle-arena', 'arena: sprites load, a solve hits, a miss gets hit bac
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
   await page.click('#tab-battle');
-  await page.waitForFunction(() => battleState !== undefined, null, { timeout: 10000 });
+  // Wait until the page knows whether a battle is open: Start or Run away is on screen.
+  await page.waitForSelector('#bt-start:visible, #bt-flee:visible', { timeout: 10000 });
   // Start fresh at full HP: run away from a battle an earlier scenario left open.
   if (await page.evaluate(() => !!(battleState && battleState.status === 'active'))) {
     page.once('dialog', d => d.accept());
+    await page.waitForSelector('#bt-flee', { state: 'visible', timeout: 10000 });
     await page.click('#bt-flee');
     await page.waitForFunction(() => !(battleState && battleState.status === 'active'), null, { timeout: 10000 });
     await page.waitForTimeout(2700);   // leaveBattlePuzzles() redraws the tab after 2.5s
@@ -262,13 +264,16 @@ scenario('battle-win', 'solve until the foe faints: only the foe HP drops, and t
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
   await page.click('#tab-battle');
-  await page.waitForFunction(() => battleState !== undefined, null, { timeout: 10000 });
+  // Wait until the page knows whether a battle is open: Start or Run away is on screen.
+  await page.waitForSelector('#bt-start:visible, #bt-flee:visible', { timeout: 10000 });
   if (await page.evaluate(() => !!(battleState && battleState.status === 'active'))) {
     page.once('dialog', d => d.accept());
+    await page.waitForSelector('#bt-flee', { state: 'visible', timeout: 10000 });
     await page.click('#bt-flee');
     await page.waitForFunction(() => !(battleState && battleState.status === 'active'), null, { timeout: 10000 });
     await page.waitForTimeout(2700);
   }
+  await page.waitForSelector('#bt-start', { state: 'visible', timeout: 10000 });
   await page.click('#bt-start');
   await page.waitForFunction(() => battleState && battleState.status === 'active', null, { timeout: 10000 });
   await page.evaluate(() => {
