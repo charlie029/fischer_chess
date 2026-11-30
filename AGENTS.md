@@ -10,3 +10,7 @@
 - **Leave the real database alone.** Never write to `fischer.db` by hand. The public server's
   database belongs to the kids playing on it: back it up before any change there.
 - Keep the version number in `VERSION`: patch for fixes, minor for features.
+- **CI must be green before a deploy.** `.github/workflows/ci.yml` runs the tests, a syntax check of
+  the page script and `verify/verify.py` on a stand-in database (`verify/make_fixture_db.py`).
+- **Tag every release that goes to the public server** with an annotated tag on the deployed
+  commit (for example `v1.3.1`), then push that tag. The tag records exactly what is live.
