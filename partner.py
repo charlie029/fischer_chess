@@ -96,6 +96,29 @@ def next_evolution(pokemon_id, level, user_id=0):
     return EVOLVE_AT[reached], chain[chain.index(now) + 1]
 
 
+# Pokémon with no evolution line (Mew, Mewtwo, Lapras...) earn a cosmetic badge at each evolution
+# level instead, so levelling up still changes how the partner looks.
+SINGLE_STAGE_BADGES = ((5, "Star", "\u2b50"), (10, "Crown", "\U0001f451"))
+
+
+def single_stage(pokemon_id, user_id=0):
+    return len(_chain(pokemon_id, user_id)) == 1
+
+
+def cosmetic_badge(pokemon_id, level, user_id=0):
+    """(tier, label, emoji) of the highest badge earned, or None. Only for Pokémon that never evolve."""
+    if not single_stage(pokemon_id, user_id):
+        return None
+    earned = [(i + 1, lab, em) for i, (lv, lab, em) in enumerate(SINGLE_STAGE_BADGES) if level >= lv]
+    return earned[-1] if earned else None
+
+
+def next_badge_level(pokemon_id, level, user_id=0):
+    if not single_stage(pokemon_id, user_id):
+        return None
+    return next((lv for lv, _, _ in SINGLE_STAGE_BADGES if level < lv), None)
+
+
 def _owned(conn, user_id, pokemon_id):
     return conn.execute("SELECT 1 FROM pokedex_catches WHERE user_id = ? AND pokemon_id = ? LIMIT 1",
                         (user_id, pokemon_id)).fetchone() is not None
@@ -126,6 +149,7 @@ def describe(conn, user_id, pokemon_id):
     form = form_for(pokemon_id, level, user_id)
     base_xp, top_xp = xp_for_level(level), xp_for_level(level + 1)
     nxt = next_evolution(pokemon_id, level, user_id)
+    badge = cosmetic_badge(pokemon_id, level, user_id)
     return {
         "pokemon_id": pokemon_id, "id": form, "name": NAMES[form - 1], "base_name": NAMES[pokemon_id - 1],
         "rarity": rarity_of(form), "image": sprite(form), "level": level, "xp": xp,
@@ -133,6 +157,8 @@ def describe(conn, user_id, pokemon_id):
         "max_level": level >= MAX_LEVEL,
         "evolves_at": nxt[0] if nxt else None,
         "evolves_into": NAMES[nxt[1] - 1] if nxt else None,
+        "badge": {"tier": badge[0], "label": badge[1], "emoji": badge[2]} if badge else None,
+        "badge_at": next_badge_level(pokemon_id, level, user_id),
         "radar": [{"key": k, "label": core_tactics.LABELS[k], "emoji": core_tactics.EMOJI[k],
                    "points": points[k], "base": base[k]} for k in core_tactics.KEYS],
     }
