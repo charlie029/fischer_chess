@@ -14,3 +14,9 @@
   the page script and `verify/verify.py` on a stand-in database (`verify/make_fixture_db.py`).
 - **Tag every release that goes to the public server** with an annotated tag on the deployed
   commit (for example `v1.3.1`), then push that tag. The tag records exactly what is live.
+- **Deploy to the public server** over SSH with the `fischer-lightsail` host alias in the
+  developer's `~/.ssh/config` (host, user and key live there, never in this repo). The app is in
+  `~/fischer-chess` and runs as the `fischer-chess` systemd service. Steps: back up `fischer.db`
+  and the files being replaced to `~/fischer-chess/backups/predeploy_<timestamp>/`, `scp` the
+  changed files, `sudo systemctl restart fischer-chess`, confirm `systemctl is-active` and the
+  journal, then tag the release.
