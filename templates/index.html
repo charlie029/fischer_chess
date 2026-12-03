@@ -353,6 +353,8 @@
   @keyframes pt-bubble { 0% { opacity:0; transform:translateY(4px); } 12%,80% { opacity:1; transform:none; } 100% { opacity:0; } }
   #partner-card .pt-xp { background:#333; border-radius:4px; height:8px; width:150px; overflow:hidden; margin-top:3px; }
   #partner-card .pt-xp > div { height:100%; background:#8e5cd9; transition:width .6s; }
+  #partner-img.pt-badge-1 { filter:drop-shadow(0 0 6px #ffd700); }
+  #partner-img.pt-badge-2 { filter:drop-shadow(0 0 8px #ff9ad5) drop-shadow(0 0 14px #8e5cd9); }
   #partner-card .pt-gain { color:#ffd700; font-weight:bold; }
   .pt-happy { animation:pt-hop .7s ease-out; }
   @keyframes pt-hop { 0%,100% { transform:translateY(0); } 30% { transform:translateY(-14px); } 60% { transform:translateY(0); } 80% { transform:translateY(-5px); } }
@@ -1236,7 +1238,9 @@ function renderPartner(gain) {
   if (img.getAttribute('src') !== p.image) img.src = p.image;
   img.alt = `Your partner ${p.name}`;
   const pct = p.max_level ? 100 : Math.round(p.xp_in_level / p.xp_to_next * 100);
-  const evo = p.evolves_into ? ` · evolves into ${bEsc(p.evolves_into)} at Lv ${p.evolves_at}` : (p.max_level ? ' · max level' : '');
+  const badgeTxt = p.badge ? `${p.badge.emoji} ${bEsc(p.badge.label)}` : '';
+  img.className = p.badge ? `pt-badge-${p.badge.tier}` : '';
+  const evo = p.badge_at ? ` · earns a badge at Lv ${p.badge_at}` : p.evolves_into ? ` · evolves into ${bEsc(p.evolves_into)} at Lv ${p.evolves_at}` : (p.max_level ? ' · max level' : '');
   document.getElementById('pt-info').innerHTML = `
       <div style="text-align:left">
         <strong style="color:${RARITY_COLORS[p.rarity]}">${bEsc(p.name)}</strong> <span style="color:#888">Lv ${p.level}</span>

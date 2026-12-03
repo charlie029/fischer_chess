@@ -221,5 +221,25 @@ class PartnerTest(unittest.TestCase):
             partner.grant_food(self.conn, self.uid, None, "fork", "huge")
 
 
+
+class SingleStageBadgeTest(unittest.TestCase):
+    """Pokémon with no evolution line earn a cosmetic badge at the evolution levels."""
+
+    def test_mew_gets_star_then_crown(self):
+        import partner
+        self.assertIsNone(partner.cosmetic_badge(151, 4))
+        self.assertEqual(partner.cosmetic_badge(151, 5)[1], "Star")
+        self.assertEqual(partner.cosmetic_badge(151, 10)[1], "Crown")
+        self.assertEqual(partner.next_badge_level(151, 1), 5)
+        self.assertEqual(partner.next_badge_level(151, 5), 10)
+        self.assertIsNone(partner.next_badge_level(151, 10))
+
+    def test_evolving_pokemon_get_no_badge(self):
+        import partner
+        for pid in (25, 133, 16):   # Pikachu, Eevee, Pidgey
+            self.assertIsNone(partner.cosmetic_badge(pid, 10))
+            self.assertIsNone(partner.next_badge_level(pid, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -86,7 +86,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Partner and foe HP/attack, damage, food drops | `battle.py`: `BASE`, `FOE_*`, `DROP_*`, `on_attempt()` |
 | Battle puzzle level | `battle.py`: `START_RATING`, `MIN/MAX_PUZZLE_RATING`, `lichess_puzzles.pick_puzzle()` |
 | Lowest Elo floor | `puzzle_filters.py`: `ELO_FLOOR`. Also hardcoded in `index.html` (`#bt-f-min` `min=`, `renderFilters()` fallback) |
-| Levels and evolution | `partner.py`: `xp_for_level()`, `EVOLVE_AT` |
+| Levels and evolution | `partner.py`: `xp_for_level()`, `EVOLVE_AT`. No-evolution Pokémon (Mew...) get a Star/Crown badge at those levels: `SINGLE_STAGE_BADGES`, `cosmetic_badge()` |
 
 ## Checking a change in the browser
 
