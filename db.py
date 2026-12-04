@@ -154,6 +154,8 @@ def init_db():
     for col in ("game_url", "openings"):   # added later: link to the source game, opening tags
         if col not in lp_cols:
             conn.execute(f"ALTER TABLE lichess_puzzles ADD COLUMN {col} TEXT")
+    if "rating_dev" not in lp_cols:          # Lichess RatingDeviation; NULL on older installs
+        conn.execute("ALTER TABLE lichess_puzzles ADD COLUMN rating_dev INTEGER")
     conn.execute("""CREATE TABLE IF NOT EXISTS lichess_games (
         id TEXT PRIMARY KEY,
         summary TEXT NOT NULL,
@@ -209,6 +211,28 @@ def init_db():
         FOREIGN KEY (user_id) REFERENCES users(id)
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_battles_user ON battles(user_id, status)")
+
+    # Battle puzzle rating (see ratings.py): Glicko-1, each Lichess puzzle is the opponent.
+    conn.execute("""CREATE TABLE IF NOT EXISTS player_ratings (
+        user_id INTEGER PRIMARY KEY,
+        rating REAL NOT NULL,
+        rd REAL NOT NULL,
+        updated_at TIMESTAMP
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS rating_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        puzzle_id INTEGER,
+        lichess_id TEXT NOT NULL,
+        battle_id INTEGER,
+        puzzle_rating INTEGER NOT NULL,
+        score REAL NOT NULL,
+        rating_before REAL NOT NULL,
+        rating_after REAL NOT NULL,
+        rd_after REAL NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (user_id, lichess_id)
+    )""")
 
     # Daily egg: one per user per local day (YYYY-MM-DD), hatched by the day's first solve.
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_eggs (
@@ -354,7 +378,8 @@ def delete_user(username):
         conn.execute("DELETE FROM trades WHERE proposer_id = ? OR responder_id = ?",
                      (user["id"], user["id"]))
         conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
-        for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food"):
+        for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food",
+                  "player_ratings", "rating_history"):
             conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))

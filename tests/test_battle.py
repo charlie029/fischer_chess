@@ -125,11 +125,12 @@ class BattleTest(unittest.TestCase):
                 break
         del pid
         s = battle.battle_stats(self.conn, self.uid)
-        self.assertEqual(s["record"]["fled"], 1)
-        self.assertEqual(s["record"]["won"], 1)
-        self.assertEqual(s["record"]["win_rate"], 100)
-        self.assertEqual(len(s["ratings"]), 1)
-        self.assertEqual([r["status"] for r in s["recent"]], ["won", "fled"])
+        self.assertEqual(s["record"]["fled"], 0)            # giving up is a loss now
+        self.assertEqual((s["record"]["won"], s["record"]["lost"]), (1, 1))
+        self.assertEqual(s["record"]["win_rate"], 50)
+        self.assertEqual(s["ratings"], [])                  # these test puzzles aren't Lichess rows
+        self.assertEqual([r["status"] for r in s["recent"]], ["won", "lost"])
+        self.assertEqual([r["gave_up"] for r in s["recent"]], [False, True])
         self.assertGreater(s["recent"][0]["puzzles"], 0)
 
     def test_stats_weakest_needs_enough_puzzles(self):
@@ -259,14 +260,16 @@ class BattleTest(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM pokedex_catches").fetchone()[0], 1)
         self.assertEqual(battle.record(self.conn, self.uid), {"wins": 0, "losses": 1})
 
-    def test_flee(self):
+    def test_giving_up_is_a_loss(self):
         self.pick()
         self.start()
-        battle.flee(self.conn, self.uid)
+        st = battle.give_up(self.conn, self.uid)
         self.conn.commit()
+        self.assertEqual(st["status"], "lost")
         self.assertIsNone(battle.active_battle(self.conn, self.uid))
+        self.assertEqual(battle.record(self.conn, self.uid), {"wins": 0, "losses": 1})
         with self.assertRaises(BattleError):
-            battle.flee(self.conn, self.uid)
+            battle.give_up(self.conn, self.uid)
 
     # ---- food drops ----
 

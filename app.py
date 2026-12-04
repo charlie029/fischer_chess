@@ -790,7 +790,7 @@ def _battle_user(username):
 def api_db_user_battle(username):
     import lichess_puzzles
     import puzzle_filters
-    from battle import active_battle, record, partner_fighter
+    from battle import active_battle, record, partner_fighter, with_rating
     from partner import get_partner
     uid = _battle_user(username)
     if uid is None:
@@ -798,12 +798,15 @@ def api_db_user_battle(username):
     conn = db.get_db()
     try:
         pm = get_partner(conn, uid)
-        return jsonify({"battle": active_battle(conn, uid), "partner": pm,
-                        "fighter": partner_fighter(pm) if pm else None,
-                        "record": record(conn, uid),
-                        "puzzles_installed": lichess_puzzles.count(conn),
-                        "filter_options": dict(puzzle_filters.options(), default_min_elo=puzzle_filters.DEFAULT_MIN_ELO),
-                        "weak_spots": puzzle_filters.weak_spots(conn, uid)})
+        import ratings
+        out = {"battle": with_rating(conn, uid, active_battle(conn, uid)), "partner": pm,
+               "fighter": partner_fighter(pm) if pm else None,
+               "record": record(conn, uid), "rating": ratings.summary(conn, uid),
+               "puzzles_installed": lichess_puzzles.count(conn),
+               "filter_options": dict(puzzle_filters.options(), default_min_elo=puzzle_filters.DEFAULT_MIN_ELO),
+               "weak_spots": puzzle_filters.weak_spots(conn, uid)}
+        conn.commit()   # a player's first rating is worked out from past battles and saved
+        return jsonify(out)
     finally:
         conn.close()
 
@@ -816,7 +819,9 @@ def api_db_user_battle_stats(username):
         return jsonify({"error": "User not found"}), 404
     conn = db.get_db()
     try:
-        return jsonify(battle_stats(conn, uid))
+        out = battle_stats(conn, uid)
+        conn.commit()
+        return jsonify(out)
     finally:
         conn.close()
 
@@ -845,24 +850,25 @@ def api_db_user_battle_start(username):
 
 @app.route("/api/db/users/<username>/battle/puzzle", methods=["POST"])
 def api_db_user_battle_puzzle(username):
-    """Hand out a Lichess puzzle near the battle's current level. Needs a battle in progress."""
+    """The battle's puzzle: the current one until it's tried, then a new one near rating - 100.
+
+    Body {"next": true} asks to move on (only allowed once the current puzzle has been tried);
+    without it the current unsolved puzzle comes back, so the player can leave and return.
+    """
     import lichess_puzzles
-    from battle import active_battle, START_RATING
+    from battle import battle_puzzle, BattleError
     uid = _battle_user(username)
     if uid is None:
         return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
     conn = db.get_db()
     try:
-        st = active_battle(conn, uid)
-        if not st:
-            return jsonify({"error": "Start a battle first."}), 400
         try:
-            puzzle = lichess_puzzles.pick_puzzle(conn, uid, st.get("rating", START_RATING),
-                                                 filters=st.get("filters"))
-        except lichess_puzzles.PuzzleError as e:
+            puzzle, info = battle_puzzle(conn, uid, want_next=bool(body.get("next")))
+        except (BattleError, lichess_puzzles.PuzzleError) as e:
             return jsonify({"error": str(e)}), 400
         conn.commit()
-        return jsonify({"puzzle": puzzle, "level": st.get("rating", START_RATING)})
+        return jsonify({"puzzle": puzzle, **info})
     finally:
         conn.close()
 
@@ -906,13 +912,15 @@ def api_lichess_game(game_id):
 
 @app.route("/api/db/users/<username>/battle/flee", methods=["POST"])
 def api_db_user_battle_flee(username):
-    from battle import flee, BattleError
+    """Give up the battle: a loss, and an untried puzzle counts as a miss for the rating."""
+    from battle import give_up, BattleError
     uid = _battle_user(username)
     if uid is None:
         return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
     conn = db.get_db()
     try:
-        st = flee(conn, uid)
+        st = give_up(conn, uid, hinted=bool(body.get("hinted")))
         conn.commit()
         return jsonify({"battle": st})
     except BattleError as e:

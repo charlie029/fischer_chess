@@ -158,16 +158,31 @@ class BattlePuzzleTest(unittest.TestCase):
         finally:
             c.close()
 
-    def test_level_adapts(self):
+    def test_rating_moves_on_first_tries_only(self):
         self.start()
-        p = lp.pick_puzzle(self.conn, self.uid, 1000)
+        import ratings
+        self.assertEqual(ratings.summary(self.conn, self.uid)["rating"], 1500)
+        p = lp.pick_puzzle(self.conn, self.uid, ratings.target(self.conn, self.uid))
         self.conn.commit()
-        db.update_puzzle_status(p["id"], "solved_first_try", {"correct": True, "attempt_no": 1, "think_ms": 100})
-        self.assertEqual(battle.active_battle(self.conn, self.uid)["rating"], 1050)
-        q = lp.pick_puzzle(self.conn, self.uid, 1050)
+        self.assertEqual(p["rating"], 1400)            # rating - 100, like ChessTempo
+        st = db.update_puzzle_status(p["id"], "solved_first_try", {"correct": True, "attempt_no": 1, "think_ms": 100})["battle"]
+        self.assertTrue(st["last"]["rating"]["rated"])
+        up = st["player_rating"]["rating"]
+        self.assertGreater(up, 1500)
+        q = lp.pick_puzzle(self.conn, self.uid, 1000)
         self.conn.commit()
-        db.record_attempt(q["id"], {"correct": False, "attempt_no": 1, "think_ms": 100})
-        self.assertEqual(battle.active_battle(self.conn, self.uid)["rating"], 1010)
+        st = db.record_attempt(q["id"], {"correct": False, "attempt_no": 1, "think_ms": 100})["battle"]
+        self.assertLess(st["player_rating"]["rating"], up)
+        down = st["player_rating"]["rating"]
+        st = db.update_puzzle_status(q["id"], "solved_retry", {"correct": True, "attempt_no": 2, "think_ms": 100})["battle"]
+        self.assertNotIn("rating", st["last"])         # only the first try counts
+        self.assertEqual(st["player_rating"]["rating"], down)
+        h = lp.pick_puzzle(self.conn, self.uid, 1000)
+        self.conn.commit()
+        st = db.update_puzzle_status(h["id"], "solved_first_try",
+                                     {"correct": True, "attempt_no": 1, "think_ms": 100, "hinted": True})["battle"]
+        self.assertEqual(st["last"]["rating"], {"rated": False, "reason": "hint"})
+        self.assertEqual(st["player_rating"]["rating"], down)
 
     def test_wrong_move_hurts_the_players_card(self):
         st = self.start()
@@ -188,7 +203,18 @@ class BattlePuzzleTest(unittest.TestCase):
         self.assertEqual(body["puzzle"]["status"], "battle")
         self.assertEqual(body["puzzle"]["line"], ["d1d8"])
         self.assertEqual(body["puzzle"]["setup_uci"], "a7a6")
-        self.assertEqual(body["level"], 1000)
+        self.assertFalse(body["resumed"])
+        first = body["puzzle"]["id"]
+        # Coming back gives the same puzzle; "next" can't skip it before it's tried.
+        again = c.post("/api/db/users/bobby/battle/puzzle").get_json()
+        self.assertEqual((again["puzzle"]["id"], again["resumed"], again["pending"]), (first, True, False))
+        skip = c.post("/api/db/users/bobby/battle/puzzle", json={"next": True}).get_json()
+        self.assertEqual((skip["puzzle"]["id"], skip["pending"]), (first, True))
+        db.record_attempt(first, {"correct": False, "attempt_no": 1, "think_ms": 100})
+        back = c.post("/api/db/users/bobby/battle/puzzle").get_json()   # tried but unsolved: still there
+        self.assertEqual((back["puzzle"]["id"], back["attempts"]), (first, 1))
+        nxt = c.post("/api/db/users/bobby/battle/puzzle", json={"next": True}).get_json()
+        self.assertNotEqual(nxt["puzzle"]["id"], first)
         self.assertEqual(c.post("/api/db/users/nobody/battle/puzzle").status_code, 404)
 
     def test_filter_endpoints(self):
@@ -321,7 +347,6 @@ class FilterTest(unittest.TestCase):
             battle.start_battle(self.conn, self.uid, filters={"weak_spots": True})   # no history yet
         st = battle.start_battle(self.conn, self.uid, filters={"min_elo": 1400, "phase": "endgame"})
         self.assertEqual(st["filters"], {"min_elo": 1400, "phase": "endgame"})
-        self.assertEqual(st["rating"], 1400)       # the level starts at the floor
         self.assertIn("Elo 1400+", st["filters_text"])
 
 

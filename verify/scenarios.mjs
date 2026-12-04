@@ -120,6 +120,61 @@ scenario('battle-panel', 'Battle tab: stats panel fills in, Lowest Elo floor is 
   return { detail: `Lowest Elo ${min}; ${stats}`, shots: [await shot(page, 'battle-panel')] };
 });
 
+scenario('battle-resume', 'Battle: Next can\'t skip an untried puzzle, leaving and coming back keeps it, giving up is a loss', async page => {
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.click('#tab-battle');
+  await page.waitForSelector('#bt-start:visible, #bt-flee:visible', { timeout: 10000 });
+  if (!(await page.evaluate(() => !!(battleState && battleState.status === 'active')))) {
+    await page.click('#bt-start');
+    await page.waitForFunction(() => battleState && battleState.status === 'active', null, { timeout: 10000 })
+      .catch(() => { throw new Fail('battle did not start (partner set? puzzles installed?)'); });
+  }
+  await page.waitForTimeout(800);
+  if (!(await page.evaluate(() => !!(puzzles.length && puzzles[0].battle)))) await page.click('#bt-puzzle');
+  await page.waitForFunction(() => puzzles.length && puzzles[0].battle, null, { timeout: 15000 });
+  await puzzleReady(page);
+  // Start from an untried puzzle: if this one was already tried, move on to a fresh one.
+  if (await page.evaluate(() => attempts > 0)) {
+    const old = await page.evaluate(() => current.id);
+    await page.click('#bt-puzzle');
+    await page.waitForFunction(o => current && current.id !== o, old, { timeout: 15000 });
+    await puzzleReady(page);
+  }
+  const first = await page.evaluate(() => current.id);
+  const info = await page.textContent('.bta-info');
+  check(/Your rating \d+/.test(info), `arena doesn't show the rating: ${info}`);
+  check(/this puzzle \d+/.test(info), `arena doesn't show the puzzle's rating: ${info}`);
+
+  await page.click('#bt-puzzle');                      // Next without trying: must stay
+  await page.waitForTimeout(1200);
+  const afterNext = await page.evaluate(() => current.id);
+  check(afterNext === first, `Next skipped an untried puzzle (${first} -> ${afterNext})`);
+  const chat = await page.textContent('#chat-messages');
+  check(/Try this puzzle first/.test(chat), 'no message saying to try the puzzle first');
+
+  await page.click('#tab-puzzles');                    // leave the battle tab and come back
+  await page.waitForTimeout(800);
+  await page.click('#tab-battle');
+  await page.waitForFunction(() => puzzles.length && puzzles[0].battle, null, { timeout: 15000 });
+  await puzzleReady(page);
+  const back = await page.evaluate(() => current.id);
+  check(back === first, `coming back gave a different puzzle (${first} -> ${back})`);
+  const shots = [await shot(page, 'battle-resume')];
+
+  const before = await page.evaluate(() => battleState.player_rating.rating);
+  page.once('dialog', d => d.accept());
+  await page.click('#bt-flee');
+  await page.waitForFunction(() => !(battleState && battleState.status === 'active'), null, { timeout: 10000 });
+  const end = await page.evaluate(() => ({ status: battleState && battleState.status, r: battleState && battleState.player_rating.rating }));
+  check(end.status === 'lost', `giving up left the battle "${end.status}", not lost`);
+  check(end.r < before, `giving up with an untried puzzle didn't cost rating (${before} -> ${end.r})`);
+  const chat2 = await page.textContent('#chat-messages');
+  check(/counts as a loss/.test(chat2), 'no "counts as a loss" message');
+  shots.push(await shot(page, 'battle-gave-up'));
+  return { detail: `kept #${first} through Next and a tab switch; gave up: lost, rating ${before} -> ${end.r}`, shots };
+});
+
 scenario('battle-three-miss', 'Battle: 3 wrong moves keep the same battle puzzle on the board', async page => {
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
@@ -189,9 +244,9 @@ scenario('battle-arena', 'arena: sprites load, a solve hits, a miss gets hit bac
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
   await page.click('#tab-battle');
-  // Wait until the page knows whether a battle is open: Start or Run away is on screen.
+  // Wait until the page knows whether a battle is open: Start or Give up is on screen.
   await page.waitForSelector('#bt-start:visible, #bt-flee:visible', { timeout: 10000 });
-  // Start fresh at full HP: run away from a battle an earlier scenario left open.
+  // Start fresh at full HP: give up a battle an earlier scenario left open.
   if (await page.evaluate(() => !!(battleState && battleState.status === 'active'))) {
     page.once('dialog', d => d.accept());
     await page.waitForSelector('#bt-flee', { state: 'visible', timeout: 10000 });
@@ -264,7 +319,7 @@ scenario('battle-win', 'solve until the foe faints: only the foe HP drops, and t
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
   await page.click('#tab-battle');
-  // Wait until the page knows whether a battle is open: Start or Run away is on screen.
+  // Wait until the page knows whether a battle is open: Start or Give up is on screen.
   await page.waitForSelector('#bt-start:visible, #bt-flee:visible', { timeout: 10000 });
   if (await page.evaluate(() => !!(battleState && battleState.status === 'active'))) {
     page.once('dialog', d => d.accept());

@@ -12,10 +12,14 @@ see lichess_puzzles.py) is a turn:
     every MASTERY_STEP points in that tactic is +10%, up to +50%
 First to 0 HP loses. A win never catches a Pokémon; it may make the beaten
 Pokémon drop food of the tactic the player solved most; feeding it to the partner is how it
-grows. A loss costs nothing. Cards are never lost in battle.
+grows. Cards are never lost in battle. Giving up counts as a loss.
 
 Damage is decided here from the attempt the server already recorded, not by the page. Each
 puzzle can deal damage only once per battle, so re-solving one doesn't farm hits.
+
+Every battle puzzle is also rated (see ratings.py): the first try at a puzzle the player hasn't
+seen before moves their Glicko rating. The battle remembers the puzzle on the board, so the
+player can leave and come back to it, and can't skip it without trying.
 """
 
 import json
@@ -24,6 +28,7 @@ import random
 import lichess_puzzles
 import puzzle_filters
 import core_tactics
+import ratings
 import partner as partner_mod
 from pokedex import NAMES, RARITY_POOLS, rarity_of, sprite
 
@@ -41,8 +46,7 @@ DROP_BASE = 0.6        # chance a won battle drops food
 DROP_PER_CRIT = 0.1    # ...plus this per critical hit, up to DROP_CRIT_MAX
 DROP_CRIT_MAX = 0.3
 PITY_WINS = 2          # this many wins in a row without food guarantees the next drop
-START_RATING = 1000       # battle puzzle level at the start of a battle (Lichess puzzle rating)
-MIN_PUZZLE_RATING, MAX_PUZZLE_RATING = 500, 1900
+START_RATING = 1000       # fallback puzzle target if no player rating is available (see ratings.py)
 
 TRAINERS = ["Bug Catcher Rick", "Lass Janice", "Youngster Joey", "Hiker Marcos",
             "Swimmer Luis", "Picnicker Kelsey", "Ace Trainer Quinn", "Gym Leader Brock",
@@ -128,22 +132,79 @@ def start_battle(conn, user_id, rng=random, filters=None):
         "foe": dict(foe, cur_hp=foe["hp"]),
         "turns": 0, "hit_puzzles": [], "log": [], "drop": None, "drop_note": None,
         "crits": 0, "tactics": {}, "filters": filters, "filters_text": puzzle_filters.describe(filters),
-        "rating": max(START_RATING, filters.get("min_elo") or 0),
+        "current": None,
     }
     cur = conn.execute("INSERT INTO battles (user_id, pokemon_id, state) VALUES (?, ?, ?)",
                        (user_id, pm["pokemon_id"], json.dumps(state)))
     state.update({"id": cur.lastrowid, "status": "active"})
-    return state
+    return with_rating(conn, user_id, state)
 
 
-def flee(conn, user_id):
+def with_rating(conn, user_id, st):
+    """Add the player's current rating to a battle state for the page (not saved)."""
+    if st is not None:
+        st["player_rating"] = ratings.summary(conn, user_id)
+    return st
+
+
+def _attempt_count(conn, puzzle_id):
+    return conn.execute("SELECT COUNT(*) FROM puzzle_attempts WHERE puzzle_id = ?", (puzzle_id,)).fetchone()[0]
+
+
+def _solved(conn, puzzle_id):
+    return conn.execute("SELECT 1 FROM puzzle_attempts WHERE puzzle_id = ? AND correct = 1 LIMIT 1",
+                        (puzzle_id,)).fetchone() is not None
+
+
+def battle_puzzle(conn, user_id, want_next=False, rng=random):
+    """The puzzle to put on the board for the active battle. Caller commits.
+
+    The battle remembers its current puzzle. Coming back (want_next False) returns it again until
+    it is solved, so the player can leave and keep thinking. Asking for the next one only gives a
+    new puzzle once the current one has been tried; otherwise it hands back the same puzzle with
+    pending=True. Returns (puzzle dict, info) where info has resumed, pending and attempts.
+    """
+    st = active_battle(conn, user_id)
+    if not st:
+        raise BattleError("Start a battle first.")
+    cur = st.get("current")
+    if cur:
+        tries = _attempt_count(conn, cur)
+        keep = (tries == 0) if want_next else not _solved(conn, cur)
+        if keep:
+            p = lichess_puzzles.serve_existing(conn, user_id, cur)
+            if p:
+                return p, {"resumed": True, "pending": bool(want_next), "attempts": tries}
+    p = lichess_puzzles.pick_puzzle(conn, user_id, ratings.target(conn, user_id), rng=rng,
+                                    filters=st.get("filters"))
+    st["current"] = p["id"]
+    _save(conn, st["id"], st, "active")
+    return p, {"resumed": False, "pending": False, "attempts": 0}
+
+
+def give_up(conn, user_id, hinted=False):
+    """Quit the battle. It counts as a loss, and a puzzle left untried counts as a miss.
+
+    hinted: the page used a hint on the untried puzzle (a hinted puzzle is unrated).
+    """
     st = active_battle(conn, user_id)
     if not st:
         raise BattleError("You're not in a battle.")
-    st["log"].append("You ran away. No harm done!")
-    _save(conn, st["id"], st, "fled")
-    st["status"] = "fled"
-    return st
+    cur = st.get("current")
+    rating = None
+    if cur and _attempt_count(conn, cur) == 0:
+        rating = ratings.rate(conn, user_id, cur, st["id"], 0.0, hinted=bool(hinted))
+    st["fled"] = True
+    st["last"] = {"by": None, "rating": rating}
+    st["log"].append("You gave up. That counts as a loss.")
+    _save(conn, st["id"], st, "lost")
+    st["status"] = "lost"
+    return with_rating(conn, user_id, st)
+
+
+def flee(conn, user_id, hinted=False):
+    """Old name for give_up()."""
+    return give_up(conn, user_id, hinted)
 
 
 def _roll_drop(conn, user_id, st, rng):
@@ -191,10 +252,15 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
                  "WHERE user_id = ? AND puzzle_id = ?) AND battle_id IS NULL", (st["id"], user_id, puzzle_id))
     me, foe = st["me"], st["foe"]
     event = {"puzzle_id": puzzle_id}
+    # The player's first try at the puzzle decides its rating (later tries never do).
+    if _attempt_count(conn, puzzle_id) == 1:
+        event["rating"] = ratings.rate(conn, user_id, puzzle_id, st["id"],
+                                       1.0 if attempt.get("correct") else 0.0,
+                                       hinted=bool(attempt.get("hinted")))
 
     if attempt.get("correct"):
         if puzzle_id in st["hit_puzzles"]:
-            return st  # this puzzle already hit once this battle
+            return with_rating(conn, user_id, st)  # this puzzle already hit once this battle
         st["hit_puzzles"].append(puzzle_id)
         retry = int(attempt.get("attempt_no") or 1) > 1
         first_try = not retry and not attempt.get("hinted")
@@ -218,14 +284,11 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
             mult *= 1 + bonus
             text += f" 🎯 {core_tactics.LABELS[best]} mastery: +{round(bonus * 100)}% damage!"
         dmg = 0 if retry else max(1, round(me["attack"] * mult))
-        if first_try:   # battle puzzles get harder as you play well
-            st["rating"] = min(MAX_PUZZLE_RATING, st.get("rating", START_RATING) + 50)
         foe["cur_hp"] = max(0, foe["cur_hp"] - dmg)
         event.update({"by": "me", "kind": kind, "damage": dmg, "super": bool(bonus) and not retry})
         st["log"].append(f"{me['name']} attacks for {dmg}. {text}")
     else:
         dmg = foe["attack"]
-        st["rating"] = max(MIN_PUZZLE_RATING, st.get("rating", START_RATING) - 40)
         me["cur_hp"] = max(0, me["cur_hp"] - dmg)
         event.update({"by": "foe", "kind": "hit", "damage": dmg})
         st["log"].append(f"Wrong move! {foe['name']} hits back for {dmg}.")
@@ -243,11 +306,11 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
         st["log"].append(f"{me['name']} fainted. Nothing is lost: try again any time!")
     _save(conn, st["id"], st, status)
     st["status"] = status
-    return st
+    return with_rating(conn, user_id, st)
 
 
 STATS_MIN_ATTEMPTS = 3   # a tactic needs this many puzzles before it can be called the weakest
-STATS_RATING_BATTLES = 20
+STATS_RATING_POINTS = 60   # rated puzzles shown in the rating trend
 STATS_RECENT = 5
 
 
@@ -276,9 +339,6 @@ def battle_stats(conn, user_id):
                        "rate": _pct(ok, n)} for k, (n, ok) in per.items()), key=lambda t: -t["puzzles"])
     rated = [t for t in tactics if t["puzzles"] >= STATS_MIN_ATTEMPTS and t["key"] != "general"]
     weakest = min(rated, key=lambda t: t["rate"]) if len(rated) > 1 else None
-    finished = conn.execute("SELECT id, status, state FROM battles WHERE user_id = ? AND status IN ('won','lost') "
-                            "ORDER BY id DESC LIMIT ?", (user_id, STATS_RATING_BATTLES)).fetchall()
-    ratings = [json.loads(r["state"]).get("rating") for r in reversed(finished)]
     per_battle = {r["battle_id"]: (r["n"], r["ok"]) for r in conn.execute(
         "SELECT battle_id, COUNT(*) n, SUM(correct = 1 AND hinted = 0) ok FROM puzzle_attempts "
         "WHERE user_id = ? AND battle_id IS NOT NULL AND attempt_no = 1 GROUP BY battle_id", (user_id,))}
@@ -288,7 +348,8 @@ def battle_stats(conn, user_id):
         st = json.loads(r["state"])
         n, ok = per_battle.get(r["id"], (0, 0))
         recent.append({"status": r["status"], "trainer": st.get("trainer"), "turns": st.get("turns", 0),
-                       "puzzles": n, "first_try": ok or 0, "crits": st.get("crits", 0)})
+                       "puzzles": n, "first_try": ok or 0, "crits": st.get("crits", 0),
+                       "gave_up": bool(st.get("fled"))})
     thinks = [r["think_ms"] for r in rows]
     return {
         "record": {"won": won, "lost": lost, "fled": counts.get("fled", 0), "win_rate": _pct(won, won + lost)},
@@ -297,5 +358,6 @@ def battle_stats(conn, user_id):
         "crit_rate": _pct(sum(r["deep_think"] for r in rows), len(rows)),
         "avg_think_secs": round(sum(thinks) / len(thinks) / 1000) if thinks else None,
         "tactics": tactics, "weakest": weakest,
-        "ratings": [x for x in ratings if x is not None], "recent": recent,
+        "rating": ratings.summary(conn, user_id),
+        "ratings": ratings.history(conn, user_id, STATS_RATING_POINTS), "recent": recent,
     }

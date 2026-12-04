@@ -452,12 +452,15 @@
     <details style="font-size:.8em;color:#ccc;margin-bottom:12px;">
       <summary style="cursor:pointer;color:#8bb4f0;">How battles work</summary>
       <ul style="margin:8px 0 0 18px;line-height:1.5;">
-        <li>Your partner Pokémon is the fighter. Puzzles come from the Lichess puzzle database, matched to your level. They get harder when you play well.</li>
+        <li>Your partner Pokémon is the fighter. Puzzles come from the Lichess puzzle database and each has its own rating. You get puzzles a little below your rating (like ChessTempo).</li>
+        <li>📈 Your rating goes up when you solve a puzzle on the first try and down when your first move is wrong. Beating a harder puzzle earns more. A puzzle you've seen before, or one where you took a hint, doesn't change it. A "?" means your rating is still settling.</li>
+        <li>🧠 There's no clock. You can leave and come back to the same puzzle any time, so take as long as you need.</li>
         <li>Every puzzle you solve is an attack. Every wrong move lets the trainer hit back.</li>
         <li>🧠 Solve on the first try after thinking at least 10 seconds: <b>critical hit, 2× damage</b>.</li>
         <li>First try but fast: normal hit. Solved after a miss or with a Hint: weak hit.</li>
         <li>🎯 Every 20 points your partner has in a tactic adds 10% damage on puzzles with that tactic (up to +50%).</li>
-        <li>Win: the beaten Pokémon may drop food for the tactic you solved most. Critical hits make a drop more likely and bigger. Lose: nothing is lost.</li>
+        <li>Win: the beaten Pokémon may drop food for the tactic you solved most. Critical hits make a drop more likely and bigger. Lose: your cards are safe.</li>
+        <li>🏳️ Giving up counts as a loss, and a puzzle you haven't tried yet counts as a miss.</li>
         <li>Feed the food to your partner from the food bag. It adds points to that tactic, and the partner levels up and evolves.</li>
         <li>At most 3 food drops a day. Your partner only grows from battles, not from the Puzzles tab.</li>
       </ul>
@@ -1644,13 +1647,13 @@ function renderBattleHud(opts = {}) {
       ${btaBox('me', me, `${bEsc(me.name)}<span class="bta-you">YOU</span>`, from.me)}
     </div>
     <div class="bta-info">
-      <span class="bt-sub">⚔️ ATK ${me.attack}${b.rating ? ` · 🎯 puzzle level ${b.rating}` : ''}${b.filters_text ? ` · ${bEsc(b.filters_text)}` : ''}</span>
+      <span class="bt-sub">⚔️ ATK ${me.attack} · 📈 Your rating ${fmtRating(b.player_rating)}${current && current.battle && current.rating ? ` · 🎯 this puzzle ${current.rating}` : ''}${b.filters_text ? ` · ${bEsc(b.filters_text)}` : ''}</span>
     </div>
     <div class="bt-log" role="status" aria-live="polite">${bEsc(last)}</div>
     ${opts.final ? '' : `<div class="bt-actions">
-      <span class="bt-sub" style="margin-right:auto">🧠 Think 10s and solve on the first try for a critical hit · 🎯 tactic mastery adds damage</span>
-      <button id="bt-puzzle" style="background:#3a1f5c;border-color:#8e5cd9;padding:4px 12px;font-size:.85em;" title="A fresh puzzle from the Lichess puzzle database, matched to your battle level">🎯 ${current && current.battle ? 'Next' : 'New'} battle puzzle</button>
-      <button id="bt-flee" style="background:#333;padding:4px 12px;font-size:.85em;">Run away</button>
+      <span class="bt-sub" style="margin-right:auto">🧠 Take your time: you can leave and come back to the same puzzle · think 10s and solve on the first try for a critical hit</span>
+      <button id="bt-puzzle" style="background:#3a1f5c;border-color:#8e5cd9;padding:4px 12px;font-size:.85em;" title="A Lichess puzzle near your rating. Moves on only after you've tried the current one.">🎯 ${current && current.battle ? 'Next' : 'New'} battle puzzle</button>
+      <button id="bt-flee" style="background:#333;padding:4px 12px;font-size:.85em;" title="Ends the battle as a loss">Give up</button>
     </div>`}`;
   for (const [id, back] of [['bt-foe-img', false], ['bt-me-img', true]]) {
     const img = document.getElementById(id), mon = back ? me : foe;
@@ -1660,7 +1663,7 @@ function renderBattleHud(opts = {}) {
   }
   if (!opts.final) {
     document.getElementById('bt-flee').onclick = fleeBattle;
-    document.getElementById('bt-puzzle').onclick = loadBattlePuzzle;
+    document.getElementById('bt-puzzle').onclick = () => loadBattlePuzzle(true);
   }
   btShown = {id: b.id, me: from.me, foe: from.foe};
 }
@@ -1709,6 +1712,7 @@ function playBattleHit(b, done) {
 function updateBattle(b) {
   const prev = btShown && btShown.id === b.id && activeTab === 'battle' ? {me: btShown.me, foe: btShown.foe} : null;
   battleState = b;
+  ratingChat((b.last || {}).rating, b.player_rating);
   if (b.status === 'active') {
     renderBattleHud({from: prev});
     playBattleHit(b);
@@ -1761,16 +1765,22 @@ function showFoodDrop(b) {
   chatMsg(`${d.emoji} ${bEsc(b.foe.name)} dropped ${bEsc(d.label)} food (+${d.points}). Feed it to ${bEsc(b.me.name)} from the food bag.`, 'ok');
 }
 
-// Battle puzzles come from the Lichess puzzle database, matched to the battle's level. The
-// server stores each one as a 'battle' puzzle, so attempts and damage use the normal path.
-async function loadBattlePuzzle() {
+// Battle puzzles come from the Lichess puzzle database, picked near your rating minus 100. The
+// server remembers the puzzle on the board: coming back gives the same one (take all the time
+// you need), and "Next" only moves on once you've tried it.
+async function loadBattlePuzzle(next = false) {
   if (!activeProfile || !battleState || battleState.status !== 'active') return;
   const btn = document.getElementById('bt-puzzle');
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/puzzle`, {method: 'POST'});
+    const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/puzzle`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({next: next === true})});
     const data = await res.json();
     if (!res.ok) { chatMsg(bEsc(data.error || 'Could not get a battle puzzle.'), 'err'); return; }
+    if (data.pending && current && current.battle && current.id === data.puzzle.id) {
+      chatMsg('Try this puzzle first: make a move, or take a hint. No rush, think it through.', 'sys');
+      return;
+    }
     const p = mapPuzzle(data.puzzle);
     Object.assign(p, {battle: true, white: '…', black: '…', event: 'Loading game info…', date: '',
                       rating: data.puzzle.rating, themes: data.puzzle.themes || '', opening: data.puzzle.opening || '',
@@ -1779,15 +1789,30 @@ async function loadBattlePuzzle() {
     Object.assign(p, {line: data.puzzle.line || [data.puzzle.best_move_uci], step: 0, waiting: false,
                       pre_fen: data.puzzle.pre_fen, setup_uci: data.puzzle.setup_uci});
     loadPuzzle();
+    attempts = data.attempts || 0;   // a puzzle you come back to keeps its tries (damage and rating use them)
     playSetupMove(p);
     showBattleGame(p);
     renderBattleHud();
-    chatMsg(`🎯 Battle puzzle (level ${data.level}). Think first: a deep-think solve is a critical hit!`, 'sys');
+    if (data.resumed) chatMsg(`🧩 Back to your puzzle (rated ${p.rating}). Take all the time you need.`, 'sys');
+    else chatMsg(`🎯 Battle puzzle rated ${p.rating}. Think first: a deep-think solve is a critical hit!`, 'sys');
   } catch (e) {
     chatMsg('Could not reach the server for a battle puzzle.', 'err');
   } finally {
     const b2 = document.getElementById('bt-puzzle'); if (b2) b2.disabled = false;
   }
+}
+
+// "1523" or "1523?" while the rating is still provisional.
+function fmtRating(pr) { return pr ? `${pr.rating}${pr.provisional ? '?' : ''}` : '–'; }
+
+// Say what the last puzzle did to the rating.
+function ratingChat(rt, after) {
+  if (!rt) return;
+  if (rt.rated) {
+    const d = rt.delta > 0 ? `+${rt.delta}` : `${rt.delta}`;
+    chatMsg(`📈 Rating ${rt.before} → ${after ? fmtRating(after) : rt.after} (${d}) vs a ${rt.puzzle_rating} puzzle.`, rt.delta >= 0 ? 'ok' : 'sys');
+  } else if (rt.reason === 'hint') chatMsg('💡 Hint used, so this puzzle doesn\'t change your rating.', 'sys');
+  else if (rt.reason === 'seen') chatMsg('🔁 You\'ve seen this puzzle before, so it doesn\'t change your rating.', 'sys');
 }
 
 // Fill in who played the game this puzzle came from (players, date, result, opening, link).
@@ -1846,11 +1871,17 @@ function leaveBattlePuzzles() {
 }
 
 async function fleeBattle() {
-  if (!activeProfile || !confirm('Run away from this battle? Nothing is lost.')) return;
-  const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/flee`, {method: 'POST'}).then(x => x.json());
+  if (!activeProfile) return;
+  const untried = !!(current && current.battle && attempts === 0);
+  if (!confirm('Give up this battle? It counts as a loss' + (untried ? ', and the puzzle on the board counts as a miss for your rating' : '') +
+               '.\n\nYou don\'t have to give up: you can leave and come back to the same puzzle any time.')) return;
+  const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle/flee`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({hinted: untried && hintUsed})}).then(x => x.json());
   battleState = r.battle || null;
   renderBattleHud();
-  chatMsg('You ran away. No harm done!', 'sys');
+  chatMsg('🏳️ You gave up. That counts as a loss.', 'sys');
+  if (r.battle) ratingChat((r.battle.last || {}).rating, r.battle.player_rating);
   leaveBattlePuzzles();
 }
 
@@ -1876,7 +1907,9 @@ async function setTab(tab) {
     const r = await loadBattle();
     syncBattleView();
     if (r && battleState && battleState.status === 'active') {
-      if (!(current && current.battle)) loadBattlePuzzle();
+      // Reload unless the battle puzzle is still the one on the board (the Puzzles tab may have
+      // emptied the board while `current` still points at the old battle puzzle).
+      if (!(current && current.battle && puzzles.length && puzzles[idx] === current)) loadBattlePuzzle();
     } else if (r) {
       renderBattlePanel(r);
     }
@@ -1987,7 +2020,8 @@ function renderBattlePanel(r) {
   document.getElementById('battle-modal-msg').textContent = r.puzzles_installed ? '' :
     'No battle puzzles are installed yet. A parent can run import_lichess_puzzles.py to add them.';
   document.getElementById('battle-record').textContent =
-    `Record: ${r.record.wins} win${r.record.wins === 1 ? '' : 's'} · ${r.record.losses} loss${r.record.losses === 1 ? '' : 'es'}`;
+    `Record: ${r.record.wins} win${r.record.wins === 1 ? '' : 's'} · ${r.record.losses} loss${r.record.losses === 1 ? '' : 'es'}` +
+    (r.rating ? ` · 📈 Rating ${fmtRating(r.rating)}` : '');
   renderFighter(r);
   loadBattleStats();
   btCanStart = !!r.partner && !!r.puzzles_installed;
@@ -2003,7 +2037,8 @@ async function loadBattleStats() {
     if (s.error) { el.textContent = ''; return; }
     const pct = v => v === null || v === undefined ? '–' : v + '%';
     const rec = s.record;
-    let html = `<div>🏆 ${rec.won}W · ${rec.lost}L · ${rec.fled} fled · win rate ${pct(rec.win_rate)}</div>
+    let html = `<div>📈 Rating <strong>${fmtRating(s.rating)}</strong> · ${s.rating.rated} rated puzzle${s.rating.rated === 1 ? '' : 's'}${s.rating.provisional ? ' · <span style="color:#888">? = still settling, it moves fast at first</span>' : ''}</div>
+      <div>🏆 ${rec.won}W · ${rec.lost}L${rec.fled ? ` · ${rec.fled} ran away (before giving up counted as a loss)` : ''} · win rate ${pct(rec.win_rate)}</div>
       <div>🧩 ${s.puzzles} puzzles · first-try ${pct(s.first_try_rate)} · deep-think crits ${pct(s.crit_rate)} · avg think ${s.avg_think_secs === null ? '–' : s.avg_think_secs + 's'}</div>`;
     if (s.tactics.length) {
       html += '<table style="margin-top:6px;border-collapse:collapse;width:100%">' + s.tactics.map(t =>
@@ -2014,12 +2049,12 @@ async function loadBattleStats() {
     if (s.ratings.length > 1) {
       const lo = Math.min(...s.ratings), hi = Math.max(...s.ratings), span = Math.max(1, hi - lo);
       const pts = s.ratings.map((v, i) => `${(i / (s.ratings.length - 1) * 200).toFixed(1)},${(30 - (v - lo) / span * 28).toFixed(1)}`).join(' ');
-      html += `<div style="margin-top:6px">Puzzle rating, last ${s.ratings.length} battles (${lo}–${hi})<br>
+      html += `<div style="margin-top:6px">Rating, last ${s.ratings.length} rated puzzles (${lo}–${hi})<br>
         <svg width="200" height="32" aria-label="rating trend"><polyline points="${pts}" fill="none" stroke="#8e5cd9" stroke-width="2"/></svg></div>`;
     }
     if (s.recent.length) {
       html += '<div style="margin-top:6px">Recent: ' + s.recent.map(b =>
-        `${b.status === 'won' ? '✅' : b.status === 'lost' ? '❌' : '🏃'} ${bEsc(b.trainer || '')} (${b.first_try}/${b.puzzles})`).join(' · ') + '</div>';
+        `${b.status === 'won' ? '✅' : b.gave_up ? '🏳️' : b.status === 'lost' ? '❌' : '🏃'} ${bEsc(b.trainer || '')} (${b.first_try}/${b.puzzles})`).join(' · ') + '</div>';
     }
     el.innerHTML = html;
   } catch (e) { el.textContent = ''; }
