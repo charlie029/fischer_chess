@@ -96,27 +96,41 @@ def next_evolution(pokemon_id, level, user_id=0):
     return EVOLVE_AT[reached], chain[chain.index(now) + 1]
 
 
-# Pokémon with no evolution line (Mew, Mewtwo, Lapras...) earn a cosmetic badge at each evolution
-# level instead, so levelling up still changes how the partner looks.
-SINGLE_STAGE_BADGES = ((5, "Star", "\u2b50"), (10, "Crown", "\U0001f451"))
+# When an evolution level comes but the partner has nothing left to evolve into (Mew has no line;
+# a Charizard is already the last stage; a Charmeleon runs out at Lv 10), it earns a cosmetic
+# badge instead, so levelling up still changes how it looks. The first such level gives the Star,
+# the second the Crown.
+MISSED_EVOLUTION_BADGES = ((1, "Star", "\u2b50"), (2, "Crown", "\U0001f451"))
+SINGLE_STAGE_BADGES = MISSED_EVOLUTION_BADGES   # old name
 
 
 def single_stage(pokemon_id, user_id=0):
     return len(_chain(pokemon_id, user_id)) == 1
 
 
+def _evolutions_left(pokemon_id, user_id):
+    """How many stages the picked Pokémon can still evolve through."""
+    chain = _chain(pokemon_id, user_id)
+    start = chain.index(pokemon_id) if pokemon_id in chain else 0
+    return len(chain) - 1 - start
+
+
+def _missed_levels(pokemon_id, user_id):
+    """The evolution levels at which this partner has nothing to evolve into."""
+    return EVOLVE_AT[min(_evolutions_left(pokemon_id, user_id), len(EVOLVE_AT)):]
+
+
 def cosmetic_badge(pokemon_id, level, user_id=0):
-    """(tier, label, emoji) of the highest badge earned, or None. Only for Pokémon that never evolve."""
-    if not single_stage(pokemon_id, user_id):
+    """(tier, label, emoji) of the highest badge earned, or None if no evolution level was missed."""
+    missed = sum(1 for lv in _missed_levels(pokemon_id, user_id) if level >= lv)
+    if not missed:
         return None
-    earned = [(i + 1, lab, em) for i, (lv, lab, em) in enumerate(SINGLE_STAGE_BADGES) if level >= lv]
-    return earned[-1] if earned else None
+    return MISSED_EVOLUTION_BADGES[min(missed, len(MISSED_EVOLUTION_BADGES)) - 1]
 
 
 def next_badge_level(pokemon_id, level, user_id=0):
-    if not single_stage(pokemon_id, user_id):
-        return None
-    return next((lv for lv, _, _ in SINGLE_STAGE_BADGES if level < lv), None)
+    """The next level that will bring a badge instead of an evolution, or None."""
+    return next((lv for lv in _missed_levels(pokemon_id, user_id) if level < lv), None)
 
 
 def _owned(conn, user_id, pokemon_id):
