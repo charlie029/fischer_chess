@@ -23,7 +23,7 @@ import chess
 import puzzle_filters
 
 START_RATING = 1000
-MIN_RATING, MAX_RATING = 500, 1900
+MIN_RATING, MAX_RATING = 500, 2100   # target clamp; the installed puzzles go up to ~2200
 MAX_MOVES = 8           # setup move + at most 4 solver moves and 3 replies
 BAND = 150              # first search window around the battle level, doubled up to 3 times
 
@@ -168,6 +168,20 @@ def pick_puzzle(conn, user_id, target, rng=random, filters=None):
     # pre_fen / setup_uci / line go to the page only: it plays the setup move, then the opponent's
     # replies. Damage is still decided server-side from the attempts the page reports.
     return dict(p, id=cur.lastrowid, status="battle", reason="Lichess puzzle",
+                lichess_id=row["id"], rating=row["rating"], themes=row["themes"],
+                opening=_opening_name(row["openings"]), **(game_link(row["game_url"]) or {}))
+
+
+def serve_existing(conn, user_id, puzzle_id):
+    """Rebuild an already-issued battle puzzle (same puzzles row), or None if it's gone."""
+    row = conn.execute("SELECT lp.*, p.id AS pid FROM puzzles p JOIN lichess_puzzles lp ON lp.id = p.lichess_id "
+                       "WHERE p.id = ? AND p.user_id = ?", (puzzle_id, user_id)).fetchone()
+    if not row:
+        return None
+    p = build_puzzle(row["fen"], row["moves"], row["themes"])
+    if p is None:
+        return None
+    return dict(p, id=row["pid"], status="battle", reason="Lichess puzzle",
                 lichess_id=row["id"], rating=row["rating"], themes=row["themes"],
                 opening=_opening_name(row["openings"]), **(game_link(row["game_url"]) or {}))
 

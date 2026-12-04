@@ -66,7 +66,7 @@ def select(rows, min_rating, max_rating, limit, min_popularity=80, min_plays=500
             continue
         taken[b] += 1
         out.append((r["PuzzleId"], r["FEN"], r["Moves"], rating, pop, r["Themes"],
-                    r.get("GameUrl") or None, r.get("OpeningTags") or None))
+                    r.get("GameUrl") or None, r.get("OpeningTags") or None, dev))
         if all(v >= cap for v in taken.values()):
             break
     return out
@@ -101,8 +101,8 @@ def main(argv=None):
             conn.execute("DELETE FROM lichess_puzzles")
         # INSERT OR REPLACE so an older install gains game links and opening tags.
         conn.executemany("INSERT OR REPLACE INTO lichess_puzzles "
-                         "(id, fen, moves, rating, popularity, themes, game_url, openings) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", picked)
+                         "(id, fen, moves, rating, popularity, themes, game_url, openings, rating_dev) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", picked)
         conn.commit()
         print(f"Installed {len(picked)} puzzles. Total now: {lichess_puzzles.count(conn)}.")
         return 0

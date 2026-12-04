@@ -63,6 +63,9 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Battle stats | `#bt-stats` (click its `summary` to open), body `#bt-stats-body` | `loadBattleStats()` → `battle.battle_stats()` |
 | Filters | `#bt-f-min` (Lowest Elo, floor 1700), `#bt-f-max`, selects `#bt-f-<key>`, `#bt-f-weak`, `#bt-f-reset` | `renderFilters()`, `readFilters()`. Server: `puzzle_filters.clean()` |
 | Start | `#bt-start` (needs a partner and installed Lichess puzzles) | `battle.start_battle()` |
+| Battle rating | Glicko-1, each Lichess puzzle is the opponent (ChessTempo standard mode). Shown in the arena, `#battle-record` and Battle stats; chat says the change after each rated puzzle | `ratings.py`: `rate()`, `summary()`, `target()` (rating − 100); tables `player_ratings`, `rating_history`. Page: `fmtRating()`, `ratingChat()` |
+| Current puzzle | The battle remembers the puzzle on the board (`state.current`): leaving and coming back gives it again; 🎯 Next only moves on after a try | `battle.battle_puzzle()`, `lichess_puzzles.serve_existing()`. Page: `loadBattlePuzzle(next)` |
+| Give up | `#bt-flee` ("Give up"): ends the battle as a loss; an untried puzzle counts as a rating miss (unless hinted) | `battle.give_up()`. Page: `fleeBattle()` |
 | Battle arena | `#battle-hud` → `#bt-arena`: foe `#bt-foe-img` (front sprite, top right), partner `#bt-me-img` (back sprite, bottom left), name boxes with HP (`#bt-foe-hptext`, `#bt-me-hptext`); below it the log, `#bt-puzzle` (new or next puzzle), `#bt-flee` | `renderBattleHud()`, `loadBattlePuzzle()`. Sprites: `static/pokedex/anim/<id>.gif` and `anim/back/<id>.gif` (still PNG with reduced motion or if a GIF fails) |
 | Hit animation | Every solve or wrong move: the attacker lunges, star burst, damage number (`.bta-dmg`), HP bar slides; a crit adds "Critical hit!" and a shake; a Pokémon at 0 HP sinks away (`.bta-faint`) before the battle closes | `playBattleHit()`, called from `updateBattle()` |
 | Attack / get hit | Solve = attack; wrong move = the foe hits back | Server: `battle.on_attempt()`. Page: `updateBattle()` |
@@ -84,7 +87,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Catch odds per solve, retry halving, Kotov boost | `pokedex.py`: `SOLVE_ODDS`, `RETRY_FACTOR`, `KOTOV_BOOST` |
 | Daily egg odds | `pokedex.py`: `egg_odds()` |
 | Partner and foe HP/attack, damage, food drops | `battle.py`: `BASE`, `FOE_*`, `DROP_*`, `on_attempt()` |
-| Battle puzzle level | `battle.py`: `START_RATING`, `MIN/MAX_PUZZLE_RATING`, `lichess_puzzles.pick_puzzle()` |
+| Battle puzzle difficulty | `ratings.py`: `TARGET_OFFSET`, `START_RATING`/`START_RD`; clamped by `lichess_puzzles.pick_puzzle()` (`MIN/MAX_RATING`) and the `puzzle_filters.ELO_FLOOR` |
 | Lowest Elo floor | `puzzle_filters.py`: `ELO_FLOOR`. Also hardcoded in `index.html` (`#bt-f-min` `min=`, `renderFilters()` fallback) |
 | Levels and evolution | `partner.py`: `xp_for_level()`, `EVOLVE_AT`. No-evolution Pokémon (Mew...) get a Star/Crown badge at those levels: `SINGLE_STAGE_BADGES`, `cosmetic_badge()` |
 
