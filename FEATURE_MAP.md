@@ -89,7 +89,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Partner and foe HP/attack, damage, food drops | `battle.py`: `BASE`, `FOE_*`, `DROP_*`, `on_attempt()` |
 | Battle puzzle difficulty | `ratings.py`: `TARGET_OFFSET`, `START_RATING`/`START_RD`; clamped by `lichess_puzzles.pick_puzzle()` (`MIN/MAX_RATING`) and the `puzzle_filters.ELO_FLOOR` |
 | Lowest Elo floor | `puzzle_filters.py`: `ELO_FLOOR`. Also hardcoded in `index.html` (`#bt-f-min` `min=`, `renderFilters()` fallback) |
-| Levels and evolution | `partner.py`: `xp_for_level()`, `EVOLVE_AT`. No-evolution Pokémon (Mew...) get a Star/Crown badge at those levels: `SINGLE_STAGE_BADGES`, `cosmetic_badge()` |
+| Levels and evolution | `partner.py`: `xp_for_level()`, `EVOLVE_AT`. A partner with nothing left to evolve into at one of those levels (Mew, a Charizard, a Charmeleon at Lv 10) gets a Star, then a Crown: `MISSED_EVOLUTION_BADGES`, `cosmetic_badge()` |
 
 ## Checking a change in the browser
 

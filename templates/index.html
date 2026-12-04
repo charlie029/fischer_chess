@@ -1243,7 +1243,7 @@ function renderPartner(gain) {
   const pct = p.max_level ? 100 : Math.round(p.xp_in_level / p.xp_to_next * 100);
   const badgeTxt = p.badge ? `${p.badge.emoji} ${bEsc(p.badge.label)}` : '';
   img.className = p.badge ? `pt-badge-${p.badge.tier}` : '';
-  const evo = p.badge_at ? ` · earns a badge at Lv ${p.badge_at}` : p.evolves_into ? ` · evolves into ${bEsc(p.evolves_into)} at Lv ${p.evolves_at}` : (p.max_level ? ' · max level' : '');
+  const evo = p.evolves_into ? ` · evolves into ${bEsc(p.evolves_into)} at Lv ${p.evolves_at}` : p.badge_at ? ` · earns a badge at Lv ${p.badge_at}` : (p.max_level ? ' · max level' : '');
   document.getElementById('pt-info').innerHTML = `
       <div style="text-align:left">
         <strong style="color:${RARITY_COLORS[p.rarity]}">${bEsc(p.name)}</strong> <span style="color:#888">Lv ${p.level}</span>

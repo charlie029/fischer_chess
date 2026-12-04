@@ -234,11 +234,32 @@ class SingleStageBadgeTest(unittest.TestCase):
         self.assertEqual(partner.next_badge_level(151, 5), 10)
         self.assertIsNone(partner.next_badge_level(151, 10))
 
-    def test_evolving_pokemon_get_no_badge(self):
+    def test_evolving_pokemon_get_no_badge_while_they_can_still_evolve(self):
         import partner
-        for pid in (25, 133, 16):   # Pikachu, Eevee, Pidgey
+        for pid in (4, 16):   # Charmander, Pidgey: evolve at 5 and at 10
             self.assertIsNone(partner.cosmetic_badge(pid, 10))
             self.assertIsNone(partner.next_badge_level(pid, 1))
+
+    def test_last_stage_partners_get_badges_instead(self):
+        import partner
+        # Charizard is already the last stage: Star at 5, Crown at 10, never a new form.
+        self.assertIsNone(partner.cosmetic_badge(6, 4))
+        self.assertEqual(partner.cosmetic_badge(6, 5)[1], "Star")
+        self.assertEqual(partner.cosmetic_badge(6, 10)[1], "Crown")
+        self.assertEqual(partner.form_for(6, 10), 6)
+        # Charmeleon evolves at 5, then has nothing left at 10.
+        self.assertIsNone(partner.cosmetic_badge(5, 9))
+        self.assertEqual(partner.next_badge_level(5, 1), 10)
+        self.assertEqual(partner.cosmetic_badge(5, 10)[1], "Star")
+        # Pikachu and Eevee are two-stage lines: evolve at 5, Star at 10.
+        for pid in (25, 133):
+            self.assertIsNone(partner.cosmetic_badge(pid, 9))
+            self.assertEqual(partner.cosmetic_badge(pid, 10)[1], "Star")
+
+    def test_describe_shows_the_next_evolution_before_a_later_badge(self):
+        import partner
+        self.assertEqual(partner.next_evolution(5, 1), (5, 6))      # Charmeleon -> Charizard at 5
+        self.assertEqual(partner.next_badge_level(5, 1), 10)        # then a badge at 10
 
 
 if __name__ == "__main__":
