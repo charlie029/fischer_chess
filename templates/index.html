@@ -1907,7 +1907,9 @@ async function setTab(tab) {
     const r = await loadBattle();
     syncBattleView();
     if (r && battleState && battleState.status === 'active') {
-      if (!(current && current.battle)) loadBattlePuzzle();
+      // Reload unless the battle puzzle is still the one on the board (the Puzzles tab may have
+      // emptied the board while `current` still points at the old battle puzzle).
+      if (!(current && current.battle && puzzles.length && puzzles[idx] === current)) loadBattlePuzzle();
     } else if (r) {
       renderBattlePanel(r);
     }
