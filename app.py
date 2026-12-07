@@ -656,6 +656,23 @@ def api_db_user_pokedex(username):
         conn.close()
 
 
+@app.route("/api/db/users/<username>/pokedex/<int:pokemon_id>", methods=["GET"])
+def api_db_user_pokedex_entry(username, pokemon_id):
+    """One Pokémon's detail: type, rarity, every copy caught, evolution line, partner growth."""
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    from pokedex import get_detail
+    conn = db.get_db()
+    try:
+        out = get_detail(conn, user["id"], pokemon_id)
+    finally:
+        conn.close()
+    if out is None:
+        return jsonify({"error": "No such Pokémon"}), 404
+    return jsonify(out)
+
+
 # --- Pokémon card trading (see trading.py) ---
 
 def _trade_call(fn, *args):

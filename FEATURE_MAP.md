@@ -40,7 +40,11 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 
 | Feature | How to reach it | Code |
 |---|---|---|
-| Board, drag a move | `#board` (chessboard.js, pieces are `#board img`) | `onDrop()` → `judgeMove()` |
+| Board, drag a move | `#board` (chessboard.js, pieces are `#board img`). Mouse: drag | `onDrop()` → `attemptMove()` → `judgeMove()` |
+| Board, tap a move | Touch screens (iPad/phone, `TOUCH_BOARD`): tap a piece (`.tap-sel`, legal moves `.tap-dot`/`.tap-cap`), tap the target. Tap the piece again to deselect. Mouse users can click too | click handler on `#board` → `tapSelect()` / `tapMove()` → `attemptMove()` |
+| Promotion picker | A pawn reaching the last rank (tap or drag) opens `#promo-picker` with Q/N/R/B | `isPromotion()`, `showPromoPicker()` |
+| Profile page order | Pokédex, Trade Cards, Puzzle Battle stats, then Stats and the rest (`templates/player.html`) | |
+| Pokémon details pop-up | Click a card in the profile Pokédex (`.dex-card`): `<dialog id="dex-dialog">` shows type, battle move, rarity, copies caught (date, puzzle or trade source), partner level/XP/tactic strengths, evolution line | `openDex()` → `GET /api/db/users/<u>/pokedex/<id>` → `pokedex.get_detail()` |
 | Type a move | `#chat-input` (SAN `Nf3` or UCI `g1f3`) + `#chat-send` | `handleChatMove()` → `judgeMove()` |
 | Result text | `#feedback` under the board; log in `#chat-messages` | `showFeedback()`, `chatMsg()` |
 | Wrong move | Any non-solution move | `judgeMove()`: logs via `postAttempt()`, explains via `explainWrong()` |
@@ -60,14 +64,14 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Feature | How to reach it | Code |
 |---|---|---|
 | Panel | `#battle-panel`: record `#battle-record`, fighter `#bt-fighter` | `renderBattlePanel()`, `renderFighter()` |
-| Battle stats | `#bt-stats` (click its `summary` to open), body `#bt-stats-body` | `loadBattleStats()` → `battle.battle_stats()` |
+| Battle stats | On the profile page: section `#battle` (`/player/<name>#battle`), body `#battle-stats`. The Battle tab only has a link, `#bt-stats-link` | `loadBattleStats()` in `templates/player.html` → `battle.battle_stats()` |
 | Filters | `#bt-f-min` (Lowest Elo, floor 1700), `#bt-f-max`, selects `#bt-f-<key>`, `#bt-f-weak`, `#bt-f-reset` | `renderFilters()`, `readFilters()`. Server: `puzzle_filters.clean()` |
 | Start | `#bt-start` (needs a partner and installed Lichess puzzles) | `battle.start_battle()` |
 | Battle rating | Glicko-1, each Lichess puzzle is the opponent (ChessTempo standard mode). Shown in the arena, `#battle-record` and Battle stats; chat says the change after each rated puzzle | `ratings.py`: `rate()`, `summary()`, `target()` (rating − 100); tables `player_ratings`, `rating_history`. Page: `fmtRating()`, `ratingChat()` |
 | Current puzzle | The battle remembers the puzzle on the board (`state.current`): leaving and coming back gives it again; 🎯 Next only moves on after a try | `battle.battle_puzzle()`, `lichess_puzzles.serve_existing()`. Page: `loadBattlePuzzle(next)` |
 | Give up | `#bt-flee` ("Give up"): ends the battle as a loss; an untried puzzle counts as a rating miss (unless hinted) | `battle.give_up()`. Page: `fleeBattle()` |
 | Battle arena | `#battle-hud` → `#bt-arena`: foe `#bt-foe-img` (front sprite, top right), partner `#bt-me-img` (back sprite, bottom left), name boxes with HP (`#bt-foe-hptext`, `#bt-me-hptext`); below it the log, `#bt-puzzle` (new or next puzzle), `#bt-flee` | `renderBattleHud()`, `loadBattlePuzzle()`. Sprites: `static/pokedex/anim/<id>.gif` and `anim/back/<id>.gif` (still PNG with reduced motion or if a GIF fails) |
-| Hit animation | Every solve or wrong move: the attacker lunges, star burst, damage number (`.bta-dmg`), HP bar slides; a crit adds "Critical hit!" and a shake; a Pokémon at 0 HP sinks away (`.bta-faint`) before the battle closes | `playBattleHit()`, called from `updateBattle()` |
+| Hit animation | Every solve or wrong move: the attacker lunges, its type's move flies to the target (Thunderbolt, Flamethrower, Water Gun, Razor Leaf, Ice Beam, Hyper Beam, Psybeam, Shadow Ball, Sludge, Rock Throw, Mach Punch, Pin Missile, Dragon Rage; bigger on a crit), star burst, damage number (`.bta-dmg`), HP bar slides; a crit adds "Critical hit!" and a shake; a Pokémon at 0 HP sinks away (`.bta-faint`) before the battle closes | `playBattleHit()` (called from `updateBattle()`) → `btaFx()`; the battle panel is lifted above a dimmed page while it plays (`btaSpotlight()`); Pokémon types in `BTA_TYPES` |
 | Attack / get hit | Solve = attack; wrong move = the foe hits back | Server: `battle.on_attempt()`. Page: `updateBattle()` |
 | 3rd wrong move | Stays on the puzzle; message points to 🎯 Next battle puzzle | `judgeMove()`, the `attempts === 3 && p.battle` branch |
 | Win / lose | Foe or partner at 0 HP | `updateBattle()`: the faint plays in the arena first, then win → `showFoodDrop()`; loss → fainted popup and the message under the board says so |
@@ -106,3 +110,5 @@ survives 3 wrong moves. Scenarios live in `verify/scenarios.mjs`. To add one, ca
 `scenario(name, description, async page => { ... })`, check real page state with `check()`, and
 return `{detail, shots: [await shot(page, name)]}`. **Make sure a new check fails on the old code**
 before you trust it to pass on the new code.
+
+Scenarios `tap-move` (iPad touch: select, deselect, move, promotion picker), `battle-fx` (all 14 attack effects and the spotlight) and `profile-dex` (profile order, battle stats, details pop-up) cover the newest features.

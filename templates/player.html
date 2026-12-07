@@ -44,6 +44,13 @@
   .trade-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
   .mini-card { display:inline-flex; flex-direction:column; align-items:center; font-size:.7em; width:60px; }
   .mini-card img { width:40px; height:40px; image-rendering:pixelated; }
+  .dex-card { position:relative; background:#16213e; border-radius:10px; padding:4px 2px; text-align:center; color:inherit; cursor:pointer; }
+  .dex-card:hover, .dex-card:focus-visible { background:#1d2c52; }
+  #dex-dialog { margin:auto; background:#16213e; color:#e0e0e0; border:2px solid #8e5cd9; border-radius:14px; padding:18px; width:min(560px, 94vw); max-height:90vh; overflow-y:auto; }
+  #dex-dialog::backdrop { background:rgba(0,0,0,.65); }
+  .dex-chip { display:inline-block; border-radius:12px; padding:1px 10px; font-size:.8em; font-weight:bold; color:#111; }
+  .dex-sec { margin-top:14px; } .dex-sec h3 { color:#e94560; font-size:.8em; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; }
+  .dex-bar { background:#333; border-radius:4px; height:8px; overflow:hidden; } .dex-bar > div { background:#4ecca3; height:100%; }
 </style>
 </head>
 <body>
@@ -54,6 +61,56 @@
   <div class="actions">
   </div>
   <div id="status"></div>
+
+  <h2 id="pokedex">Pokédex</h2>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+    <span id="dex-summary" style="color:#e0e0e0;font-weight:bold;"></span>
+    <div style="flex:1;background:#333;border-radius:4px;height:8px;max-width:240px;">
+      <div id="dex-bar" style="width:0;background:#e94560;border-radius:4px;height:100%;transition:width .3s"></div>
+    </div>
+  </div>
+  <div style="color:#888;font-size:.75em;margin-bottom:10px;">
+    Each solved puzzle has a chance to catch a Pokémon: common 40%, uncommon 15%, <span style="color:#5aa9ff">rare</span> 5%,
+    <span style="color:#ffd700">legendary</span> 1%. Solving after a wrong move halves every chance; listing candidates first doubles rare and legendary.
+  </div>
+  <div id="dex-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-bottom:24px;"></div>
+
+  <h2 id="trades">Trade Cards</h2>
+  <div style="color:#888;font-size:.75em;margin-bottom:10px;">
+    Swap Pokémon cards with another player, or send one as a gift. You give away your newest copy and keep the first one you caught.
+  </div>
+  <div id="trade-alert" role="status" aria-live="polite" style="font-size:.85em;margin-bottom:8px;"></div>
+  <div id="trade-incoming"></div>
+  <div id="trade-outgoing"></div>
+  <div class="chart-wrap" id="trade-builder">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+      <label for="trade-partner" style="font-weight:bold;">New trade with</label>
+      <select id="trade-partner" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:4px;"></select>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+      <div>
+        <div style="color:#e94560;font-size:.85em;font-weight:bold;margin-bottom:6px;">You give <span id="give-count"></span></div>
+        <div id="give-picker" class="trade-picker"></div>
+      </div>
+      <div>
+        <div style="color:#e94560;font-size:.85em;font-weight:bold;margin-bottom:6px;">You get <span id="get-count"></span> <span style="color:#888;font-weight:normal">(pick none to send a gift)</span></div>
+        <div id="get-picker" class="trade-picker"></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
+      <label for="trade-note" class="sr-only">Message (optional)</label>
+      <input id="trade-note" maxlength="140" placeholder="Message (optional)" style="flex:1;min-width:180px;background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;">
+      <button id="trade-send" disabled>Send offer</button>
+    </div>
+    <div id="trade-warning" style="color:#ffb347;font-size:.8em;margin-top:6px;"></div>
+  </div>
+  <details style="margin-bottom:24px;">
+    <summary style="cursor:pointer;color:#888;font-size:.85em;">Trade history</summary>
+    <div id="trade-history" style="margin-top:8px;"></div>
+  </details>
+
+  <h2 id="battle">Puzzle Battle</h2>
+  <div class="chart-wrap" id="battle-stats" style="font-size:.9em;">Loading…</div>
 
   <h2>Stats</h2>
   <div class="stats-grid" id="stats-grid">
@@ -138,53 +195,6 @@
   <h2>Achievements</h2>
   <div id="badges-grid" style="display:flex;flex-wrap:wrap;gap:12px;margin-bottom:24px;"></div>
 
-  <h2 id="pokedex">Pokédex</h2>
-  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
-    <span id="dex-summary" style="color:#e0e0e0;font-weight:bold;"></span>
-    <div style="flex:1;background:#333;border-radius:4px;height:8px;max-width:240px;">
-      <div id="dex-bar" style="width:0;background:#e94560;border-radius:4px;height:100%;transition:width .3s"></div>
-    </div>
-  </div>
-  <div style="color:#888;font-size:.75em;margin-bottom:10px;">
-    Each solved puzzle has a chance to catch a Pokémon: common 40%, uncommon 15%, <span style="color:#5aa9ff">rare</span> 5%,
-    <span style="color:#ffd700">legendary</span> 1%. Solving after a wrong move halves every chance; listing candidates first doubles rare and legendary.
-  </div>
-  <div id="dex-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-bottom:24px;"></div>
-
-  <h2 id="trades">Trade Cards</h2>
-  <div style="color:#888;font-size:.75em;margin-bottom:10px;">
-    Swap Pokémon cards with another player, or send one as a gift. You give away your newest copy and keep the first one you caught.
-  </div>
-  <div id="trade-alert" role="status" aria-live="polite" style="font-size:.85em;margin-bottom:8px;"></div>
-  <div id="trade-incoming"></div>
-  <div id="trade-outgoing"></div>
-  <div class="chart-wrap" id="trade-builder">
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-      <label for="trade-partner" style="font-weight:bold;">New trade with</label>
-      <select id="trade-partner" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:4px;"></select>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
-      <div>
-        <div style="color:#e94560;font-size:.85em;font-weight:bold;margin-bottom:6px;">You give <span id="give-count"></span></div>
-        <div id="give-picker" class="trade-picker"></div>
-      </div>
-      <div>
-        <div style="color:#e94560;font-size:.85em;font-weight:bold;margin-bottom:6px;">You get <span id="get-count"></span> <span style="color:#888;font-weight:normal">(pick none to send a gift)</span></div>
-        <div id="get-picker" class="trade-picker"></div>
-      </div>
-    </div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
-      <label for="trade-note" class="sr-only">Message (optional)</label>
-      <input id="trade-note" maxlength="140" placeholder="Message (optional)" style="flex:1;min-width:180px;background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:6px 8px;border-radius:4px;">
-      <button id="trade-send" disabled>Send offer</button>
-    </div>
-    <div id="trade-warning" style="color:#ffb347;font-size:.8em;margin-top:6px;"></div>
-  </div>
-  <details style="margin-bottom:24px;">
-    <summary style="cursor:pointer;color:#888;font-size:.85em;">Trade history</summary>
-    <div id="trade-history" style="margin-top:8px;"></div>
-  </details>
-
   <h2>Worth a 2nd Look</h2>
   <div style="max-height:300px;overflow-y:auto;border:1px solid #333;border-radius:8px;">
   <table id="puzzles-table">
@@ -208,6 +218,11 @@
   <button id="delete-btn" style="background:none;border:1px solid #555;color:#888;padding:4px 10px;border-radius:4px;font-size:.75em;cursor:pointer;">Delete User</button>
 </div>
 
+<dialog id="dex-dialog" aria-labelledby="dex-title">
+  <div style="display:flex;justify-content:flex-end;"><button id="dex-close" type="button" aria-label="Close">✕ Close</button></div>
+  <div id="dex-body"></div>
+</dialog>
+
 <script>
 const USER = "{{ username }}";
 
@@ -225,6 +240,7 @@ async function loadAll() {
   renderGames(games);
   renderBadges(badgeData);
   loadPokedex();
+  loadBattleStats();
   loadTrades();
   loadThinkStats();
   loadChessTempo();
@@ -426,16 +442,116 @@ function renderPokedex() {
     const color = DEX_COLORS[e.rarity] || '#333';
     const img = `<img src="${e.image}" alt="${has ? e.name : 'Unknown Pokémon'}" loading="lazy"
       style="width:64px;height:64px;image-rendering:pixelated;${has ? '' : 'filter:brightness(0);opacity:.35;'}">`;
-    return `<div title="${has ? `${e.name} (${e.rarity}) ×${e.count}` : num + ' not caught yet'}"
-      style="position:relative;background:#16213e;border:2px solid ${has ? color : '#2a2a40'};border-radius:10px;padding:4px 2px;text-align:center;">
-      ${has && e.count > 1 ? `<span style="position:absolute;top:2px;right:4px;font-size:.65em;color:#e94560;font-weight:bold;">×${e.count}</span>` : ''}
+    return `<button type="button" class="dex-card" data-id="${e.id}" aria-label="${e.name}, details" title="${e.name} (${e.rarity}${e.type ? ', ' + e.type : ''}) ×${e.count}"
+      style="border:2px solid ${color};">
+      ${e.count > 1 ? `<span style="position:absolute;top:2px;right:4px;font-size:.65em;color:#e94560;font-weight:bold;">×${e.count}</span>` : ''}
       <span style="position:absolute;top:2px;left:4px;font-size:.6em;color:#666;">${num}</span>
       ${img}
-      <div style="font-size:.65em;color:${has ? '#e0e0e0' : '#555'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${has ? e.name : '???'}</div>
-    </div>`;
+      <div style="font-size:.65em;color:#e0e0e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.name}</div>
+    </button>`;
   }).join('') || '<p style="color:#666">No Pokémon caught yet. Solve puzzles and win battles to catch some!</p>';
 }
 
+
+// --- Pokémon detail pop-up ---------------------------------------------------
+const TYPE_COLORS = {Grass:'#78c850', Fire:'#f08030', Water:'#6890f0', Bug:'#a8b820', Normal:'#c8c8a8', Poison:'#c060c0', Electric:'#f8d030',
+  Ground:'#e0c068', Psychic:'#f85888', Rock:'#b8a038', Ghost:'#9078b8', Ice:'#98d8d8', Fighting:'#d05040', Dragon:'#8860f8'};
+const dexDialog = document.getElementById('dex-dialog'), dexBody = document.getElementById('dex-body');
+let dexOpener = null;
+
+function dexSection(title, html) { return `<div class="dex-sec"><h3>${title}</h3>${html}</div>`; }
+
+function renderDexDetail(d) {
+  const num = '#' + String(d.id).padStart(3, '0'), rc = DEX_COLORS[d.rarity] || '#aaa';
+  let h = `<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+    <img src="${d.animated}" alt="" onerror="this.onerror=null;this.src='${d.image}'" style="width:96px;height:96px;image-rendering:pixelated;object-fit:contain;">
+    <div style="flex:1;min-width:180px;">
+      <div style="color:#888;font-size:.8em;">${num}</div>
+      <h2 id="dex-title" style="margin:0 0 6px;color:#e0e0e0;text-transform:none;letter-spacing:0;font-size:1.5em;">${esc(d.name)}</h2>
+      <span class="dex-chip" style="background:${TYPE_COLORS[d.type] || '#aaa'}">${esc(d.type)}</span>
+      <span class="dex-chip" style="background:#222;color:${rc};border:1px solid ${rc};">${esc(d.rarity)}</span>
+      ${d.is_partner ? '<span class="dex-chip" style="background:#8e5cd9;color:#fff;">⭐ Your partner</span>' : ''}
+      <div style="margin-top:6px;color:#aaa;font-size:.85em;">⚔️ Battle move: <b style="color:#e0e0e0">${esc(d.move)}</b></div>
+    </div></div>`;
+  if (!d.count) {
+    h += `<p style="margin-top:14px;color:#888;">You have not caught ${esc(d.name)} yet.</p>`;
+  } else {
+    h += dexSection(`Copies caught (${d.count})`, '<ul style="list-style:none;font-size:.85em;color:#ccc;">' + d.copies.map(c => {
+      const when = (c.caught_at || '').slice(0, 10);
+      const how = c.traded_in ? `traded from ${esc(c.caught_by || 'another player')}`
+        : c.puzzle_id ? `solved puzzle #${c.puzzle_id}${c.tactics ? ' (' + esc(c.tactics) + ')' : ''}` : 'egg or battle drop';
+      return `<li style="padding:2px 0;">${esc(when)} · ${how}</li>`;
+    }).join('') + '</ul>');
+    const p = d.partner;
+    if (p) {
+      const pct = p.xp_to_next ? Math.round(p.xp_in_level / p.xp_to_next * 100) : 100;
+      let g = `<div style="font-size:.9em;">Level <b>${p.level}</b>${p.max_level ? ' (max)' : ''} · ${p.xp} XP${p.name !== d.name ? ` · looks like <b>${esc(p.name)}</b> right now` : ''}</div>
+        <div class="dex-bar" style="margin:4px 0 6px;" role="meter" aria-label="XP to next level" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%"></div></div>`;
+      g += `<div style="font-size:.8em;color:#888;">${p.evolves_into ? `Evolves into ${esc(p.evolves_into)} at level ${p.evolves_at}` : 'No more evolutions'}${p.badge ? ` · ${p.badge.emoji} ${esc(p.badge.label)} badge` : ''}</div>`;
+      const max = Math.max(1, ...p.radar.map(r => r.points));
+      g += '<div style="margin-top:8px;font-size:.8em;">' + p.radar.map(r => `<div style="display:flex;align-items:center;gap:6px;margin:2px 0;">
+        <span style="width:130px;text-align:right;color:#aaa;">${r.emoji} ${esc(r.label)}</span>
+        <div class="dex-bar" style="flex:1;"><div style="width:${Math.round(r.points / max * 100)}%;background:#8e5cd9"></div></div><span style="width:28px;">${r.points}</span></div>`).join('') + '</div>';
+      h += dexSection('Partner growth', g);
+    }
+  }
+  if (d.line.length > 1) {
+    h += dexSection('Evolution line', '<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">' + d.line.map((x, i) =>
+      `${i ? '<span style="color:#666">→</span>' : ''}<div style="text-align:center;font-size:.7em;opacity:${x.owned ? 1 : .4};${x.here ? 'outline:2px solid #e94560;border-radius:8px;' : ''}padding:2px;">
+        <img src="${x.image}" alt="" style="width:48px;height:48px;image-rendering:pixelated;display:block;margin:0 auto;">${esc(x.name)}${x.owned ? '' : '<br>not caught'}</div>`).join('') + '</div>');
+  }
+  dexBody.innerHTML = h;
+}
+
+async function openDex(id, opener) {
+  dexOpener = opener || null;
+  dexBody.innerHTML = '<p style="color:#888">Loading…</p>';
+  if (!dexDialog.open) dexDialog.showModal();
+  try {
+    const d = await fetch(`/api/db/users/${USER}/pokedex/${id}`).then(r => r.json());
+    if (d.error) throw new Error(d.error);
+    renderDexDetail(d);
+  } catch (e) { dexBody.innerHTML = `<p style="color:#ff6b6b">Could not load this Pokémon (${esc(e.message)}).</p>`; }
+}
+document.getElementById('dex-grid').addEventListener('click', e => {
+  const card = e.target.closest('.dex-card');
+  if (card) openDex(Number(card.dataset.id), card);
+});
+document.getElementById('dex-close').addEventListener('click', () => dexDialog.close());
+dexDialog.addEventListener('click', e => { if (e.target === dexDialog) dexDialog.close(); });   // a click on the backdrop
+dexDialog.addEventListener('close', () => { if (dexOpener && document.contains(dexOpener)) dexOpener.focus(); });
+
+// --- Puzzle Battle stats (moved here from the Battle tab) ---------------------
+const fmtRating = pr => pr ? `${pr.rating}${pr.provisional ? '?' : ''}` : '–';
+async function loadBattleStats() {
+  const el = document.getElementById('battle-stats');
+  try {
+    const s = await fetch(`/api/db/users/${encodeURIComponent(USER)}/battle-stats`).then(x => x.json());
+    if (s.error) { el.textContent = 'No battle stats yet.'; return; }
+    const pct = v => v === null || v === undefined ? '–' : v + '%';
+    const rec = s.record;
+    let html = `<div>📈 Rating <strong>${fmtRating(s.rating)}</strong> · ${s.rating.rated} rated puzzle${s.rating.rated === 1 ? '' : 's'}${s.rating.provisional ? ' · <span style="color:#888">? = still settling, it moves fast at first</span>' : ''}</div>
+      <div>🏆 ${rec.won}W · ${rec.lost}L${rec.fled ? ` · ${rec.fled} ran away (before giving up counted as a loss)` : ''} · win rate ${pct(rec.win_rate)}</div>
+      <div>🧩 ${s.puzzles} puzzles · first-try ${pct(s.first_try_rate)} · deep-think crits ${pct(s.crit_rate)} · avg think ${s.avg_think_secs === null ? '–' : s.avg_think_secs + 's'}</div>`;
+    if (s.tactics.length) {
+      html += '<table style="margin-top:8px;border-collapse:collapse;width:100%">' + s.tactics.map(t =>
+        `<tr><td style="padding:1px 8px 1px 0">${esc(t.label)}</td><td>${t.first_try}/${t.puzzles}</td>` +
+        `<td style="padding-left:8px;color:${t.rate >= 60 ? '#4ecca3' : '#ff9f6b'}">${pct(t.rate)}</td></tr>`).join('') + '</table>';
+    }
+    if (s.weakest) html += `<div style="margin-top:6px;color:#ff9f6b">Weakest: ${esc(s.weakest.label)} (${pct(s.weakest.rate)} first try)</div>`;
+    if (s.ratings.length > 1) {
+      const lo = Math.min(...s.ratings), hi = Math.max(...s.ratings), span = Math.max(1, hi - lo);
+      const pts = s.ratings.map((v, i) => `${(i / (s.ratings.length - 1) * 200).toFixed(1)},${(30 - (v - lo) / span * 28).toFixed(1)}`).join(' ');
+      html += `<div style="margin-top:8px">Rating, last ${s.ratings.length} rated puzzles (${lo}–${hi})<br>
+        <svg width="200" height="32" aria-label="rating trend"><polyline points="${pts}" fill="none" stroke="#8e5cd9" stroke-width="2"/></svg></div>`;
+    }
+    if (s.recent.length) {
+      html += '<div style="margin-top:8px">Recent: ' + s.recent.map(b =>
+        `${b.status === 'won' ? '✅' : b.gave_up ? '🏳️' : b.status === 'lost' ? '❌' : '🏃'} ${esc(b.trainer || '')} (${b.first_try}/${b.puzzles})`).join(' · ') + '</div>';
+    }
+    el.innerHTML = html;
+  } catch (e) { el.textContent = 'Could not load battle stats.'; }
+}
 
 // --- Trade Cards -------------------------------------------------------------
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

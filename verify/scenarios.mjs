@@ -106,18 +106,40 @@ scenario('three-miss', '3 wrong moves: stays on the puzzle, saved, moved to the 
   return { detail: `stayed on #${start.id}, moved to ${s.total}/${s.total}; Next -> #${after.id}`, shots };
 });
 
-scenario('battle-panel', 'Battle tab: stats panel fills in, Lowest Elo floor is 1700', async page => {
+scenario('battle-panel', 'Battle tab: Lowest Elo floor is 1700, battle stats link points at the profile', async page => {
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
   await page.click('#tab-battle');
   await page.waitForSelector('#battle-panel', { state: 'visible' });
-  await page.click('#bt-stats summary');
-  await page.waitForFunction(() => document.getElementById('bt-stats-body').textContent.trim().length > 0,
-                             null, { timeout: 10000 }).catch(() => { throw new Fail('stats panel stayed empty'); });
+  check(await page.locator('#bt-stats-body').count() === 0, 'the stats panel should have moved to the profile page');
+  const href = await page.getAttribute('#bt-stats-link', 'href');
+  check(/\/player\/.+#battle$/.test(href), `stats link is ${href}`);
   const min = Number(await page.inputValue('#bt-f-min'));
-  const stats = (await page.locator('#bt-stats-body').innerText()).split('\n')[0];
   check(min >= 1700, `Lowest Elo shows ${min}`);
-  return { detail: `Lowest Elo ${min}; ${stats}`, shots: [await shot(page, 'battle-panel')] };
+  return { detail: `Lowest Elo ${min}; stats link ${href}`, shots: [await shot(page, 'battle-panel')] };
+});
+
+scenario('profile-dex', 'profile: Pokédex and Trade Cards are on top, Battle stats are there, a card opens its details', async page => {
+  await signIn(page);
+  await page.goto(`${BASE}/player/${env.VERIFY_BATTLE_USER}`);
+  await page.waitForSelector('#dex-grid .dex-card', { timeout: 10000 }).catch(() => { throw new Fail('no Pokédex cards on the profile'); });
+  const order = await page.evaluate(() => [...document.querySelectorAll('h2')].map(h => h.textContent.trim()));
+  const at = n => order.findIndex(t => t.toLowerCase().startsWith(n));
+  check(at('pokédex') >= 0 && at('pokédex') < at('stats'), `Pokédex is not above Stats: ${order.join(' | ')}`);
+  check(at('trade cards') > at('pokédex') && at('trade cards') < at('stats'), `Trade Cards is not right under the Pokédex: ${order.join(' | ')}`);
+  check(at('puzzle battle') >= 0 && at('puzzle battle') < at('stats'), `Puzzle Battle stats are not on top: ${order.join(' | ')}`);
+  await page.waitForFunction(() => /Rating|win rate/.test(document.getElementById('battle-stats').textContent), null, { timeout: 10000 })
+    .catch(() => { throw new Fail('battle stats stayed empty on the profile'); });
+  const first = page.locator('#dex-grid .dex-card').first();
+  const name = await first.getAttribute('aria-label');
+  await first.click();
+  await page.waitForSelector('#dex-dialog[open] #dex-title', { timeout: 5000 }).catch(() => { throw new Fail('clicking a card did not open the details'); });
+  const text = await page.locator('#dex-dialog').innerText();
+  check(/Battle move/i.test(text) && /Copies caught/i.test(text), `details are missing sections: ${text.slice(0, 200)}`);
+  const shots = [await shot(page, 'profile-dex-dialog')];
+  await page.keyboard.press('Escape');
+  check(await page.locator('#dex-dialog[open]').count() === 0, 'Escape did not close the details');
+  return { detail: `order: ${order.slice(0, 4).join(' > ')}; opened ${name}`, shots };
 });
 
 scenario('battle-resume', 'Battle: Next can\'t skip an untried puzzle, leaving and coming back keeps it, giving up is a loss', async page => {
@@ -299,7 +321,7 @@ scenario('battle-arena', 'arena: sprites load, a solve hits, a miss gets hit bac
   for (; misses < 12; misses++) {
     if (misses === 0) await frames(page, 'ouch', () => wrongMove(page, misses));
     else await wrongMove(page, misses);
-    sawOuch = sawOuch || await page.evaluate(() => window.__dmg.some(d => d.cls.includes('ouch')));
+    sawOuch = sawOuch || await page.waitForFunction(() => window.__dmg.some(d => d.cls.includes('ouch')), null, { timeout: 2500 }).then(() => true).catch(() => false);
     if ((await page.evaluate(() => battleState.status)) === 'lost') {
       sawFaint = await page.waitForSelector('.bta-mon.me.bta-faint', { timeout: 2000 }).then(() => true).catch(() => false);
       shots.push(await shot(page, 'battle-arena-faint'));
@@ -366,6 +388,112 @@ scenario('battle-win', 'solve until the foe faints: only the foe HP drops, and t
   check(log.every(l => l.meText === `HP ${meStart}/` + l.meText.split('/')[1]), 'my HP box changed during a run of solves');
   return { detail: `won in ${rounds + 1} solves; my HP stayed ${meStart}; final boxes ${JSON.stringify(sawFinal)}`,
            shots: [path.join(OUT, 'battle-win-final.png')] };
+});
+
+// An iPad-like context: touch only, so the board must move by taps.
+async function ipadPage(page) {
+  const ctx = await page.context().browser().newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  return { ctx, p: await ctx.newPage() };
+}
+
+scenario('tap-move', 'iPad (touch): tap a piece, tap its square to move; promotion shows a picker', async page => {
+  const { ctx, p } = await ipadPage(page);
+  const errors = [];
+  p.on('pageerror', e => errors.push(e.message));
+  try {
+    await signIn(p);
+    await pickUser(p, env.VERIFY_PUZZLE_USER);
+    await puzzleReady(p);
+    check(await p.evaluate(() => TOUCH_BOARD), 'a touch screen should use tap-to-move');
+    const sol = await p.evaluate(() => (puzzles[idx].line ? puzzles[idx].line[puzzles[idx].step] : puzzles[idx].solution_uci));
+    const from = sol.slice(0, 2), to = sol.slice(2, 4);
+    // Tap an empty square first: nothing is selected.
+    await p.tap(`#board [data-square="${from}"]`);
+    check(await p.locator('#board .tap-sel').count() === 1, 'tapping the piece did not select it');
+    const dots = await p.locator('#board .tap-dot, #board .tap-cap').count();
+    check(dots > 0, 'no legal-move markers shown');
+    const shots = [await shot(p, 'tap-selected')];
+    // Tapping the same piece again deselects.
+    await p.tap(`#board [data-square="${from}"]`);
+    check(await p.locator('#board .tap-sel').count() === 0, 'tapping the selected piece again did not deselect');
+    await p.tap(`#board [data-square="${from}"]`);
+    await p.tap(`#board [data-square="${to}"]`);
+    await p.waitForFunction(() => puzzles.length === 0 || solved || attempts > 0 || (puzzles[idx] && puzzles[idx].status === 'solved') || /✓|Correct|Solved/i.test(document.getElementById('feedback').textContent), null, { timeout: 8000 })
+      .catch(() => { throw new Fail('the tapped solution move was not judged'); });
+    check(await p.locator('#board .tap-sel').count() === 0, 'selection stayed after the move');
+    shots.push(await shot(p, 'tap-moved'));
+
+    // Promotion: set up a pawn on the 7th rank (post-solve explore mode so nothing is judged).
+    await p.evaluate(() => { solved = true; game.load('4k3/P7/8/8/8/8/8/4K3 w - - 0 1'); board.position(game.fen(), false); });
+    await p.tap('#board [data-square="a7"]');
+    await p.tap('#board [data-square="a8"]');
+    check(await p.locator('#promo-picker button').count() === 4, 'the promotion picker did not show 4 pieces: ' + JSON.stringify(await p.evaluate(() => ({ waiting: !!(current && current.waiting), tapFrom, fen: game.fen(), solved, sel: document.querySelectorAll('#board .tap-sel').length, dots: document.querySelectorAll('#board .tap-dot').length }))));
+    shots.push(await shot(p, 'tap-promotion'));
+    await p.tap('#promo-picker button[data-promo="n"]');
+    const last = await p.evaluate(() => game.history({ verbose: true }).pop());
+    check(last && last.promotion === 'n', `promoted to ${last && last.promotion}, expected n`);
+    check(await p.locator('#promo-picker').count() === 0, 'the picker stayed open');
+    check(errors.length === 0, `page error: ${errors[0]}`);
+    return { detail: `tapped ${from}->${to}, ${dots} markers, picker promoted to a knight`, shots };
+  } finally { await ctx.close(); }
+});
+
+scenario('battle-fx', 'every attack type plays, lands (calls back) and cleans up after itself', async page => {
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  const res = await page.evaluate(async () => {
+    const arena = document.createElement('div');
+    arena.className = 'bta'; arena.id = 'fx-test';
+    arena.style.cssText = 'position:fixed;left:20px;top:20px;width:700px;height:250px;z-index:9999';
+    document.body.appendChild(arena);
+    const A = { x: 140, y: 170 }, B = { x: 540, y: 90 };
+    const out = {};
+    for (const t of 'efwgibnxchpdkr') {
+      const t0 = performance.now();
+      await new Promise(r => btaFx(arena, t, A, B, false, r));
+      out[t] = { ms: Math.round(performance.now() - t0) };
+    }
+    await new Promise(r => setTimeout(r, 200));
+    out.left = arena.querySelectorAll('.bta-fx, .bta-flashall').length;
+    out.types = [1, 4, 7, 25, 94, 130, 150].map(id => btaTypeOf(id)).join('');
+    arena.remove();
+    return out;
+  });
+  check(res.left === 0, `${res.left} effect nodes left behind`);
+  // The spotlight lifts the battle panel above a dimmed page, then puts everything back.
+  const spot = await page.evaluate(async () => {
+    const hud = document.getElementById('battle-hud');
+    const arena = document.createElement('div'); arena.className = 'bta'; hud.appendChild(arena);
+    const off = btaSpotlight(arena);
+    await new Promise(r => setTimeout(r, 300));
+    const on = { front: hud.classList.contains('bta-front'), dim: +getComputedStyle(document.querySelector('.bta-backdrop')).opacity };
+    off();
+    await new Promise(r => setTimeout(r, 500));
+    const after = { front: hud.classList.contains('bta-front'), backdrops: document.querySelectorAll('.bta-backdrop').length };
+    arena.remove();
+    return { on, after };
+  });
+  check(spot.on.front && spot.on.dim > 0.9, `spotlight did not come on: ${JSON.stringify(spot.on)}`);
+  check(!spot.after.front && spot.after.backdrops === 0, `spotlight did not clean up: ${JSON.stringify(spot.after)}`);
+  check(res.types.slice(0, 5) === 'gfweh', `type lookups ${res.types}: expected gfweh...`);
+  const slow = Object.entries(res).filter(([k, v]) => v && v.ms > 900);
+  check(!slow.length, `too slow: ${JSON.stringify(slow)}`);
+  // Screenshots of three moves mid-flight.
+  const shots = [];
+  for (const t of ['e', 'n', 'f']) {
+    await page.evaluate(t => {
+      const arena = document.createElement('div');
+      arena.className = 'bta'; arena.id = 'fx-test';
+      arena.style.cssText = 'position:fixed;left:20px;top:20px;width:700px;height:250px;z-index:9999';
+      document.body.appendChild(arena);
+      btaFx(arena, t, { x: 140, y: 170 }, { x: 540, y: 90 }, false, () => {});
+    }, t);
+    await page.waitForTimeout(260);
+    shots.push(await shot(page, 'battle-fx-' + t));
+    await page.waitForTimeout(700);
+    await page.evaluate(() => document.getElementById('fx-test').remove());
+  }
+  return { detail: 'all 14 effects ran: ' + Object.entries(res).filter(([k, v]) => v && v.ms).map(([k, v]) => `${k}:${v.ms}ms`).join(' '), shots };
 });
 
 // --- runner -----------------------------------------------------------------------------------
