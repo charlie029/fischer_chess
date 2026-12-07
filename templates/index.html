@@ -215,6 +215,15 @@
     .anim-stage *, .anim-stage *::after, .anim-text, .mini-egg { animation:none !important; }
     .evo.new { filter:none; }
   }
+  /* ---- Tap to move ---- */
+  #board { position:relative; touch-action:manipulation; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+  #board .tap-sel { box-shadow:inset 0 0 0 4px rgba(255,215,0,.85); }
+  #board .tap-dot, #board .tap-cap { position:relative; }
+  #board .tap-dot::after { content:''; position:absolute; left:50%; top:50%; width:28%; height:28%; transform:translate(-50%,-50%); border-radius:50%; background:rgba(20,85,30,.5); pointer-events:none; }
+  #board .tap-cap::after { content:''; position:absolute; inset:0; border-radius:50%; box-shadow:inset 0 0 0 5px rgba(20,85,30,.5); pointer-events:none; }
+  #promo-picker { position:absolute; z-index:20; display:flex; flex-direction:column; background:#f4efd8; border-radius:6px; box-shadow:0 4px 18px #000a; overflow:hidden; }
+  #promo-picker button { border:0; padding:0; background-color:#f4efd8; background-size:90%; background-repeat:no-repeat; background-position:center; cursor:pointer; border-radius:0; }
+  #promo-picker button:hover, #promo-picker button:focus { background-color:#ffd96b; }
   /* Battle */
   #battle-hud { background:#16213e; border:2px solid #8e5cd9; border-radius:12px; padding:10px 14px; margin:0 auto 14px; max-width:900px; }
   .bt-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
@@ -272,6 +281,8 @@
   @keyframes bta-blink { 0%,100% { opacity:1; } 20%,60% { opacity:.15; } 40%,80% { opacity:1; } }
   @keyframes bta-flash { 0%,100% { filter:none; } 25% { filter:brightness(3) saturate(0); } }
   @keyframes bta-faint { to { transform:translateY(45px); opacity:0; } }
+  .bta-fx { position:absolute; left:0; top:0; pointer-events:none; z-index:3; }
+  .bta-flashall { position:absolute; inset:0; pointer-events:none; z-index:2; }
   .bta-info { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:8px; }
   @media (max-width: 600px) {
     .bta { height:210px; } .bta-box { min-width:0; max-width:56%; font-size:.78em; padding:4px 8px; } .bta-box .bt-hp { width:100%; }
@@ -600,25 +611,43 @@ let current = null;
 // Queue slot vacated by the puzzle just solved on the board (null once a new puzzle loads).
 let solvedGap = null;
 
+// Touch screens (iPad, phones) move by tapping: tap a piece, then tap its destination, like
+// chess.com and Lichess. Dragging a piece with a finger fights page scrolling, so it is off there.
+const TOUCH_BOARD = matchMedia('(pointer: coarse)').matches
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);   // iPadOS reports itself as a Mac
+
 const board = Chessboard('board', {
-  draggable: true,
+  draggable: !TOUCH_BOARD,
   position: 'start',
   pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
   onDrop: onDrop,
   onSnapEnd: onSnapEnd,
 });
 
+// A pawn reaching the last rank needs a choice of piece: true if src->tgt is such a move.
+function isPromotion(src, tgt) {
+  return game.moves({ square: src, verbose: true }).some(m => m.to === tgt && m.promotion);
+}
+
 function onDrop(src, tgt) {
+  if (src === tgt) return 'snapback';   // a click without a drag: the click handler deals with it
   if (current && current.waiting) return 'snapback';   // the opponent is moving
+  if (isPromotion(src, tgt)) { showPromoPicker(src, tgt); return 'snapback'; }
+  return attemptMove(src, tgt, 'q');
+}
+
+// Make src->tgt on `game` and judge it. Returns 'snapback' for an illegal or wrong move.
+function attemptMove(src, tgt, promo) {
+  if (current && current.waiting) return 'snapback';
   if (solved) {
-    const move = game.move({ from: src, to: tgt, promotion: 'q' });
+    const move = game.move({ from: src, to: tgt, promotion: promo });
     if (!move) return 'snapback';
     moveHistory.push(move.san);
     redoStack = [];
     if (engineOn) startAnalysis();
     return;
   }
-  const move = game.move({ from: src, to: tgt, promotion: 'q' });
+  const move = game.move({ from: src, to: tgt, promotion: promo });
   if (!move) return 'snapback';
   if (candidateMode) {
     // Kotov: listing a candidate doesn't play it.
@@ -627,6 +656,70 @@ function onDrop(src, tgt) {
     return 'snapback';
   }
   return judgeMove(move) ? undefined : 'snapback';
+}
+
+// ---- Tap to move ----
+let tapFrom = null;   // the selected square, or null
+const boardEl = document.getElementById('board');
+const sqEl = sq => boardEl.querySelector('[data-square="' + sq + '"]');
+
+function tapClear() {
+  tapFrom = null;
+  boardEl.querySelectorAll('.tap-sel, .tap-dot, .tap-cap').forEach(n => n.classList.remove('tap-sel', 'tap-dot', 'tap-cap'));
+}
+function tapSelect(sq) {
+  tapClear();
+  const moves = game.moves({ square: sq, verbose: true });
+  if (!moves.length) return;
+  tapFrom = sq;
+  sqEl(sq).classList.add('tap-sel');
+  moves.forEach(m => { const el = sqEl(m.to); if (el) el.classList.add(m.captured || m.flags.includes('e') ? 'tap-cap' : 'tap-dot'); });
+}
+// Play a move chosen by tapping, then redraw the way a finished drag does.
+function tapMove(src, tgt, promo) {
+  tapClear();
+  hidePromoPicker();
+  const r = attemptMove(src, tgt, promo);
+  board.position(game.fen());
+  if (r !== 'snapback') onSnapEnd();
+}
+
+boardEl.addEventListener('click', e => {
+  const el = e.target.closest('[data-square]');
+  if (!el || !game || (current && current.waiting)) return;
+  if (e.target.closest('#promo-picker')) return;
+  const sq = el.getAttribute('data-square');
+  hidePromoPicker();
+  const mine = game.get(sq) && game.get(sq).color === game.turn();
+  if (tapFrom && sq === tapFrom) { tapClear(); return; }
+  if (tapFrom && game.moves({ square: tapFrom, verbose: true }).some(m => m.to === sq)) {
+    if (isPromotion(tapFrom, sq)) { showPromoPicker(tapFrom, sq); return; }
+    tapMove(tapFrom, sq, 'q');
+    return;
+  }
+  if (mine) tapSelect(sq); else tapClear();
+});
+
+// The promotion picker: four pieces on the destination square's column, like Lichess.
+function hidePromoPicker() { const n = document.getElementById('promo-picker'); if (n) n.remove(); }
+function showPromoPicker(src, tgt) {
+  hidePromoPicker();
+  const color = game.turn(), t = sqEl(tgt);
+  if (!t) return;
+  const wrap = boardEl.getBoundingClientRect(), r = t.getBoundingClientRect(), size = r.width;
+  const down = r.top - wrap.top < wrap.height / 2;   // top-half targets open downward so the picker stays on the board
+  const box = document.createElement('div');
+  box.id = 'promo-picker'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Promote to');
+  box.style.cssText = `left:${r.left - wrap.left}px;top:${down ? r.top - wrap.top : r.bottom - wrap.top - size * 4}px;width:${size}px;`;
+  ['q', 'n', 'r', 'b'].forEach(p => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.promo = p;
+    b.setAttribute('aria-label', { q: 'Queen', n: 'Knight', r: 'Rook', b: 'Bishop' }[p]);
+    b.style.cssText = `width:${size}px;height:${size}px;background-image:url(https://chessboardjs.com/img/chesspieces/wikipedia/${color}${p.toUpperCase()}.png)`;
+    b.onclick = ev => { ev.stopPropagation(); tapMove(src, tgt, p); };
+    box.appendChild(b);
+  });
+  boardEl.appendChild(box);
 }
 
 const moveUci = m => m.from + m.to + (m.promotion || '');
@@ -1668,6 +1761,138 @@ function renderBattleHud(opts = {}) {
   btShown = {id: b.id, me: from.me, foe: from.foe};
 }
 
+// ---- Attack effects: each Pokémon strikes with the classic move of its type ----
+// Primary Gen 1 type of Pokémon #1..#151 (Bulbasaur..Mew), ten per group, one letter each:
+// g grass, f fire, w water, b bug, n normal, p poison, e electric, d ground, c psychic, r rock,
+// h ghost, i ice, k fighting, x dragon.
+const BTA_TYPES = ['gggfffwwwb', 'bbbbbnnnnn', 'nnppeeddpp', 'ppppnnffnn', 'ppgggbbbbd', 'dnnwwkkffw', 'wwccckkkgg',
+                   'gwwrrrffww', 'eennnwwppw', 'whhhrccwwe', 'eggddkknpp', 'ddngnwwwww', 'wcbiefbnww', 'wnnwefnrrr', 'rrniefxxxcc'].join('');
+const btaTypeOf = id => BTA_TYPES[id - 1] || 'n';
+
+// Play the move for `type` from point A to point B (arena pixels); crit makes it bigger. done() runs
+// when it lands. Everything it adds to the arena removes itself.
+function btaFx(arena, type, A, B, crit, done) {
+  const live = [], dx = B.x - A.x, dy = B.y - A.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
+  const k = crit ? 1.5 : 1;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const put = (html, x, y, css) => { const d = document.createElement('div'); d.className = 'bta-fx';
+    d.style.cssText = `left:${x}px;top:${y}px;${css || ''}`; d.innerHTML = html; arena.appendChild(d); live.push(d); return d; };
+  const run = ms => { setTimeout(() => live.forEach(n => n.remove()), ms + 80); setTimeout(done, ms); };
+  const svg = (inner, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="overflow:visible">${inner}</svg>`;
+  // Something that travels A -> B (with an optional arc), fading in and out.
+  const fly = (html, dur, delay, o = {}) => {
+    const s0 = o.s0 ?? 1, s1 = o.s1 ?? 1, r0 = o.r0 ?? 0, r1 = o.r1 ?? 0, at = (fx, fy) => `translate(calc(-50% + ${fx}px),calc(-50% + ${fy}px))`;
+    const n = put(html, A.x, A.y, 'opacity:0');
+    n.animate([
+      {transform: `${at(0, 0)} scale(${s0}) rotate(${r0}deg)`, opacity: 0},
+      {opacity: 1, offset: .12},
+      {transform: `${at(dx / 2, dy / 2 - (o.arc || 0))} scale(${(s0 + s1) / 2}) rotate(${(r0 + r1) / 2}deg)`, offset: .5},
+      {transform: `${at(dx, dy)} scale(${s1}) rotate(${r1}deg)`, opacity: 1, offset: .9},
+      {transform: `${at(dx, dy)} scale(${s1 * 1.3}) rotate(${r1}deg)`, opacity: 0},
+    ], {duration: dur, delay, fill: 'both', easing: o.ease || 'ease-in'});
+    return n;
+  };
+  // A straight bar from A to B that grows out, holds, then fades.
+  const beam = (css, ms, h) => {
+    const n = put('', A.x, A.y, `width:${dist}px;height:${h}px;margin-top:${-h / 2}px;transform-origin:0 50%;transform:rotate(${ang}deg);${css}`);
+    n.animate([{clipPath: 'inset(0 100% 0 0)', opacity: 1}, {clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .35},
+               {clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .75}, {clipPath: 'inset(0 0 0 0)', opacity: 0}], {duration: ms, fill: 'both'});
+    return n;
+  };
+  const wash = (color, ms) => { const n = document.createElement('div'); n.className = 'bta-flashall'; n.style.background = color;
+    arena.appendChild(n); live.push(n); n.animate([{opacity: 0}, {opacity: .5, offset: .3}, {opacity: 0}], {duration: ms}); };
+  const T = {
+    // Thunderbolt: a jagged bolt that flickers, with a yellow flash.
+    e() {
+      const pts = [];
+      for (let i = 0; i <= 9; i++) pts.push((dist * i / 9).toFixed(1) + ',' + (i === 0 || i === 9 ? 30 : 30 + rand(-26, 26)).toFixed(1));
+      const bolt = (w, c) => `<polyline points="${pts.join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const n = put(svg(bolt(14 * k, '#ffd900aa') + bolt(5 * k, '#fff8c0'), dist, 60), A.x, A.y - 30, `transform-origin:0 30px;transform:rotate(${ang}deg)`);
+      n.animate([{opacity: 0}, {opacity: 1, offset: .15}, {opacity: .25, offset: .35}, {opacity: 1, offset: .5}, {opacity: .3, offset: .7}, {opacity: 1, offset: .85}, {opacity: 0}], {duration: 520, fill: 'both'});
+      wash('#fff176', 520); run(520);
+    },
+    // Flamethrower: a stream of fireballs.
+    f() {
+      const ball = svg('<defs><radialGradient id="bta-fg"><stop offset="0" stop-color="#fff3a0"/><stop offset=".5" stop-color="#ff9f1c"/><stop offset="1" stop-color="#e03000" stop-opacity="0"/></radialGradient></defs><circle cx="20" cy="20" r="20" fill="url(#bta-fg)"/>', 40, 40);
+      for (let i = 0; i < 6; i++) fly(ball, 330, i * 55, {s0: .5 * k, s1: 1.4 * k, arc: rand(-12, 12), ease: 'ease-out'});
+      wash('#ff6a00', 600); run(600);
+    },
+    // Water Gun: a spray of droplets.
+    w() {
+      const drop = svg('<path d="M10 0 C16 10 20 16 10 24 C0 16 4 10 10 0Z" fill="#4aa8ff" stroke="#bfe3ff" stroke-width="1.5"/>', 20, 24);
+      for (let i = 0; i < 9; i++) fly(drop, 330, i * 40, {s0: .6 * k, s1: 1.1 * k, arc: 20 + rand(-14, 14), r0: -20, r1: 20, ease: 'ease-out'});
+      wash('#2a7bd8', 560); run(560);
+    },
+    // Razor Leaf: spinning leaves.
+    g() {
+      const leaf = svg('<path d="M2 20 C4 4 20 0 38 2 C36 20 22 34 2 20Z" fill="#4fcf4f" stroke="#1d7a1d" stroke-width="2"/><path d="M6 18 L32 6" stroke="#1d7a1d" stroke-width="1.5"/>', 40, 36);
+      for (let i = 0; i < 6; i++) fly(leaf, 380, i * 55, {s0: .7 * k, s1: k, arc: rand(-30, 30), r1: 720, ease: 'ease-out'});
+      run(520);
+    },
+    // Ice Beam: a pale blue beam with snowflakes.
+    i() {
+      beam('background:linear-gradient(#e6fbff,#7fe0ff,#e6fbff);box-shadow:0 0 14px #7fe0ff;border-radius:8px', 520, 14 * k);
+      for (let i = 0; i < 6; i++) fly('<div style="font-size:22px;color:#e6fbff;text-shadow:0 0 6px #4cc9f0">❄</div>', 420, 80 + i * 45, {arc: rand(-20, 20), r1: 180});
+      wash('#a0e8ff', 560); run(560);
+    },
+    // Hyper Beam: a thick white-orange laser.
+    n() {
+      beam('background:linear-gradient(#ff9f1c,#fff,#ff9f1c);box-shadow:0 0 22px #ffb347,0 0 44px #ff7a00;border-radius:12px', 640, 22 * k);
+      fly('<div style="width:34px;height:34px;border-radius:50%;background:radial-gradient(#fff,#ffb347 60%,#ff7a0000)"></div>', 220, 0, {s0: .6, s1: 1.6 * k, ease: 'linear'});
+      wash('#fff', 640); run(640);
+    },
+    // Dragon Rage: a blue laser.
+    x() {
+      beam('background:linear-gradient(#3a6bff,#cfe0ff,#3a6bff);box-shadow:0 0 22px #5b8cff,0 0 40px #2a4bd8;border-radius:12px', 640, 20 * k);
+      wash('#5b8cff', 640); run(640);
+    },
+    // Psybeam: pink rings pulsing along the path.
+    c() {
+      const ring = '<div style="width:46px;height:46px;border-radius:50%;border:5px solid #ff7ad9;box-shadow:0 0 12px #ff7ad9,inset 0 0 10px #ff7ad9"></div>';
+      for (let i = 0; i < 5; i++) fly(ring, 360, i * 70, {s0: .4, s1: 1.5 * k, ease: 'ease-out'});
+      wash('#c471ed', 640); run(640);
+    },
+    // Shadow Ball: a purple orb that grows as it flies.
+    h() {
+      fly('<div style="width:48px;height:48px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#e6c8ff,#8e5cd9 55%,#2a0a4a);box-shadow:0 0 18px #8e5cd9"></div>', 420, 0, {s0: .4, s1: 1.6 * k, arc: 24});
+      wash('#5a2a8a', 560); run(560);
+    },
+    // Sludge: purple blobs lobbed in an arc.
+    p() {
+      const blob = '<div style="width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#d7a6ff,#9b3dbf 60%,#4a1066);border:2px solid #4a1066"></div>';
+      for (let i = 0; i < 5; i++) fly(blob, 400, i * 60, {s0: .6, s1: 1.2 * k, arc: 50 + rand(-12, 12), ease: 'ease-out'});
+      wash('#8e24aa', 560); run(560);
+    },
+    // Rock Throw: boulders drop on the target.
+    r() {
+      const rock = svg('<polygon points="4,18 14,2 30,4 38,20 28,36 10,34" fill="#9a8466" stroke="#4a3d2a" stroke-width="3"/>', 42, 38);
+      for (let i = 0; i < 5; i++) {
+        const n = put(rock, B.x + rand(-34, 34) * k, B.y - 190, 'opacity:0');
+        n.animate([{transform: 'translate(-50%,0) rotate(0)', opacity: 1}, {transform: `translate(-50%,190px) rotate(${rand(-200, 200)}deg)`, opacity: 1, offset: .85},
+                   {transform: `translate(-50%,190px) rotate(${rand(-200, 200)}deg)`, opacity: 0}], {duration: 420, delay: i * 70, fill: 'both', easing: 'ease-in'});
+      }
+      run(780);
+    },
+    d() { T.r(); },
+    // Mach Punch: a flurry of impact stars on the target.
+    k() {
+      for (let i = 0; i < 4; i++) {
+        const n = put(`<img src="${BTA_BURST}" width="${70 * k}" height="${70 * k}" alt="" style="display:block;transform:translate(-50%,-50%)">`, B.x + rand(-26, 26), B.y + rand(-22, 22), 'opacity:0');
+        n.animate([{opacity: 0, scale: '.3'}, {opacity: 1, scale: '1', offset: .4}, {opacity: 0, scale: '1.3'}], {duration: 240, delay: i * 110, fill: 'both'});
+      }
+      fly('<div style="font-size:30px">👊</div>', 200, 0, {s0: .8, s1: 1.4 * k, ease: 'ease-in'});
+      run(520);
+    },
+    // Pin Missile: a volley of needles.
+    b() {
+      for (let i = 0; i < 7; i++) fly('<div style="width:34px;height:4px;border-radius:2px;background:linear-gradient(90deg,#fff,#d8ff6a);box-shadow:0 0 6px #b6e63a"></div>',
+                                    240, i * 45, {arc: rand(-16, 16), r0: ang, r1: ang});
+      run(560);
+    },
+  };
+  (T[type] || T.n)();
+}
+
 // Play the last hit in the arena: the attacker lunges, the target blinks, the damage floats up and
 // the HP bar slides to its new value. A knocked-out Pokémon sinks away. done() runs at the end.
 function playBattleHit(b, done) {
@@ -1684,7 +1909,7 @@ function playBattleHit(b, done) {
   const add = (node, ms) => { arena.appendChild(node); setTimeout(() => node.remove(), ms); };
   const noDamage = mine && last.kind === 'retry';
   replay(attacker, mine ? 'bta-lunge-up' : 'bta-lunge-down');
-  setTimeout(() => {
+  const impact = () => {
     const p = spot();
     if (!noDamage) {
       const burst = document.createElement('img');
@@ -1706,6 +1931,13 @@ function playBattleHit(b, done) {
     const out = mine ? b.foe.cur_hp <= 0 : b.me.cur_hp <= 0;
     if (out) setTimeout(() => target.parentElement.classList.add('bta-faint'), 650);
     if (done) setTimeout(done, out ? 1600 : 700);
+  };
+  setTimeout(() => {
+    if (noDamage) { impact(); return; }
+    // The attacker's move flies to the target first; the hit lands when it arrives.
+    const ar = attacker.getBoundingClientRect(), r = arena.getBoundingClientRect();
+    const from = {x: ar.left - r.left + ar.width / 2, y: ar.top - r.top + ar.height / 2};
+    btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', impact);
   }, 170);
 }
 

@@ -40,7 +40,9 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 
 | Feature | How to reach it | Code |
 |---|---|---|
-| Board, drag a move | `#board` (chessboard.js, pieces are `#board img`) | `onDrop()` → `judgeMove()` |
+| Board, drag a move | `#board` (chessboard.js, pieces are `#board img`). Mouse: drag | `onDrop()` → `attemptMove()` → `judgeMove()` |
+| Board, tap a move | Touch screens (iPad/phone, `TOUCH_BOARD`): tap a piece (`.tap-sel`, legal moves `.tap-dot`/`.tap-cap`), tap the target. Tap the piece again to deselect. Mouse users can click too | click handler on `#board` → `tapSelect()` / `tapMove()` → `attemptMove()` |
+| Promotion picker | A pawn reaching the last rank (tap or drag) opens `#promo-picker` with Q/N/R/B | `isPromotion()`, `showPromoPicker()` |
 | Type a move | `#chat-input` (SAN `Nf3` or UCI `g1f3`) + `#chat-send` | `handleChatMove()` → `judgeMove()` |
 | Result text | `#feedback` under the board; log in `#chat-messages` | `showFeedback()`, `chatMsg()` |
 | Wrong move | Any non-solution move | `judgeMove()`: logs via `postAttempt()`, explains via `explainWrong()` |
@@ -67,7 +69,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Current puzzle | The battle remembers the puzzle on the board (`state.current`): leaving and coming back gives it again; 🎯 Next only moves on after a try | `battle.battle_puzzle()`, `lichess_puzzles.serve_existing()`. Page: `loadBattlePuzzle(next)` |
 | Give up | `#bt-flee` ("Give up"): ends the battle as a loss; an untried puzzle counts as a rating miss (unless hinted) | `battle.give_up()`. Page: `fleeBattle()` |
 | Battle arena | `#battle-hud` → `#bt-arena`: foe `#bt-foe-img` (front sprite, top right), partner `#bt-me-img` (back sprite, bottom left), name boxes with HP (`#bt-foe-hptext`, `#bt-me-hptext`); below it the log, `#bt-puzzle` (new or next puzzle), `#bt-flee` | `renderBattleHud()`, `loadBattlePuzzle()`. Sprites: `static/pokedex/anim/<id>.gif` and `anim/back/<id>.gif` (still PNG with reduced motion or if a GIF fails) |
-| Hit animation | Every solve or wrong move: the attacker lunges, star burst, damage number (`.bta-dmg`), HP bar slides; a crit adds "Critical hit!" and a shake; a Pokémon at 0 HP sinks away (`.bta-faint`) before the battle closes | `playBattleHit()`, called from `updateBattle()` |
+| Hit animation | Every solve or wrong move: the attacker lunges, its type's move flies to the target (Thunderbolt, Flamethrower, Water Gun, Razor Leaf, Ice Beam, Hyper Beam, Psybeam, Shadow Ball, Sludge, Rock Throw, Mach Punch, Pin Missile, Dragon Rage; bigger on a crit), star burst, damage number (`.bta-dmg`), HP bar slides; a crit adds "Critical hit!" and a shake; a Pokémon at 0 HP sinks away (`.bta-faint`) before the battle closes | `playBattleHit()` (called from `updateBattle()`) → `btaFx()`; Pokémon types in `BTA_TYPES` |
 | Attack / get hit | Solve = attack; wrong move = the foe hits back | Server: `battle.on_attempt()`. Page: `updateBattle()` |
 | 3rd wrong move | Stays on the puzzle; message points to 🎯 Next battle puzzle | `judgeMove()`, the `attempts === 3 && p.battle` branch |
 | Win / lose | Foe or partner at 0 HP | `updateBattle()`: the faint plays in the arena first, then win → `showFoodDrop()`; loss → fainted popup and the message under the board says so |
@@ -106,3 +108,5 @@ survives 3 wrong moves. Scenarios live in `verify/scenarios.mjs`. To add one, ca
 `scenario(name, description, async page => { ... })`, check real page state with `check()`, and
 return `{detail, shots: [await shot(page, name)]}`. **Make sure a new check fails on the old code**
 before you trust it to pass on the new code.
+
+Scenarios `tap-move` (iPad touch context: select, deselect, move, promotion picker) and `battle-fx` (all 14 attack effects play, call back and clean up) cover the tap board and attack animations.
