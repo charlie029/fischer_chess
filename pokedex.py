@@ -164,13 +164,59 @@ def unique_caught(conn, user_id):
                         (user_id,)).fetchone()[0]
 
 
+# Primary Gen 1 type of Pokémon #1..#151, ten per group, one letter each. The battle arena's
+# BTA_TYPES in templates/index.html must stay identical (tests/test_pokedex_detail.py checks it).
+TYPE_LETTERS = "".join(["gggfffwwwb", "bbbbbnnnnn", "nnppeeddpp", "ppppnnffnn", "ppgggbbbbd", "dnnwwkkffw", "wwccckkkgg",
+                        "gwwrrrffww", "eennnwwppw", "whhhrccwwe", "eggddkknpp", "ddngnwwwww", "wcbiefbnww", "wnnwefnrrr", "rrniefxxxcc"])
+# letter -> (type name, the move its attack animation plays in a Puzzle Battle)
+TYPE_INFO = {
+    "g": ("Grass", "Razor Leaf"), "f": ("Fire", "Flamethrower"), "w": ("Water", "Water Gun"), "b": ("Bug", "Pin Missile"),
+    "n": ("Normal", "Hyper Beam"), "p": ("Poison", "Sludge"), "e": ("Electric", "Thunderbolt"), "d": ("Ground", "Earthquake"),
+    "c": ("Psychic", "Psybeam"), "r": ("Rock", "Rock Throw"), "h": ("Ghost", "Shadow Ball"), "i": ("Ice", "Ice Beam"),
+    "k": ("Fighting", "Mach Punch"), "x": ("Dragon", "Dragon Rage"),
+}
+assert len(TYPE_LETTERS) == TOTAL
+
+
+def type_of(pokemon_id):
+    """(type name, battle move) for a Pokémon."""
+    return TYPE_INFO[TYPE_LETTERS[pokemon_id - 1]]
+
+
+def get_detail(conn, user_id, pokemon_id):
+    """Everything known about one Pokémon for this player, or None for an id outside the Pokédex."""
+    if not isinstance(pokemon_id, int) or not 1 <= pokemon_id <= TOTAL:
+        return None
+    import partner   # imported here: partner.py imports this module
+    type_name, move = type_of(pokemon_id)
+    copies = []
+    for r in conn.execute(
+            "SELECT c.caught_at, c.puzzle_id, c.caught_by, c.user_id, p.tactics, cu.username "
+            "FROM pokedex_catches c LEFT JOIN puzzles p ON p.id = c.puzzle_id "
+            "LEFT JOIN users cu ON cu.id = c.caught_by "
+            "WHERE c.user_id = ? AND c.pokemon_id = ? ORDER BY c.caught_at, c.id", (user_id, pokemon_id)):
+        copies.append({"caught_at": r[0], "puzzle_id": r[1], "tactics": r[4] or "",
+                       "caught_by": r[5], "traded_in": r[2] is not None and r[2] != r[3]})
+    out = {"id": pokemon_id, "name": NAMES[pokemon_id - 1], "rarity": rarity_of(pokemon_id), "image": sprite(pokemon_id),
+           "animated": f"/static/pokedex/anim/{pokemon_id}.gif", "type": type_name, "move": move,
+           "count": len(copies), "copies": copies, "partner": None, "is_partner": False}
+    chain = partner._chain(pokemon_id, user_id)
+    owned = {r[0] for r in conn.execute("SELECT DISTINCT pokemon_id FROM pokedex_catches WHERE user_id = ?", (user_id,))}
+    out["line"] = [{"id": i, "name": NAMES[i - 1], "image": sprite(i), "owned": i in owned, "here": i == pokemon_id} for i in chain]
+    if copies:
+        out["partner"] = partner.describe(conn, user_id, pokemon_id)
+        row = conn.execute("SELECT pokemon_id FROM partner_active WHERE user_id = ?", (user_id,)).fetchone()
+        out["is_partner"] = bool(row and row[0] == pokemon_id)
+    return out
+
+
 def get_pokedex(conn, user_id):
     """All 151 entries with how many of each the user has caught."""
     counts = {r[0]: r[1] for r in conn.execute(
         "SELECT pokemon_id, COUNT(*) FROM pokedex_catches WHERE user_id = ? GROUP BY pokemon_id",
         (user_id,))}
     entries = [{"id": i, "name": NAMES[i - 1], "rarity": rarity_of(i), "image": sprite(i),
-                "count": counts.get(i, 0)} for i in range(1, TOTAL + 1)]
+                "type": type_of(i)[0], "count": counts.get(i, 0)} for i in range(1, TOTAL + 1)]
     return {"entries": entries, "unique": len(counts), "total_caught": sum(counts.values()),
             "total": TOTAL}
 

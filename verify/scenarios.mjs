@@ -106,18 +106,40 @@ scenario('three-miss', '3 wrong moves: stays on the puzzle, saved, moved to the 
   return { detail: `stayed on #${start.id}, moved to ${s.total}/${s.total}; Next -> #${after.id}`, shots };
 });
 
-scenario('battle-panel', 'Battle tab: stats panel fills in, Lowest Elo floor is 1700', async page => {
+scenario('battle-panel', 'Battle tab: Lowest Elo floor is 1700, battle stats link points at the profile', async page => {
   await signIn(page);
   await pickUser(page, env.VERIFY_BATTLE_USER);
   await page.click('#tab-battle');
   await page.waitForSelector('#battle-panel', { state: 'visible' });
-  await page.click('#bt-stats summary');
-  await page.waitForFunction(() => document.getElementById('bt-stats-body').textContent.trim().length > 0,
-                             null, { timeout: 10000 }).catch(() => { throw new Fail('stats panel stayed empty'); });
+  check(await page.locator('#bt-stats-body').count() === 0, 'the stats panel should have moved to the profile page');
+  const href = await page.getAttribute('#bt-stats-link', 'href');
+  check(/\/player\/.+#battle$/.test(href), `stats link is ${href}`);
   const min = Number(await page.inputValue('#bt-f-min'));
-  const stats = (await page.locator('#bt-stats-body').innerText()).split('\n')[0];
   check(min >= 1700, `Lowest Elo shows ${min}`);
-  return { detail: `Lowest Elo ${min}; ${stats}`, shots: [await shot(page, 'battle-panel')] };
+  return { detail: `Lowest Elo ${min}; stats link ${href}`, shots: [await shot(page, 'battle-panel')] };
+});
+
+scenario('profile-dex', 'profile: Pokédex and Trade Cards are on top, Battle stats are there, a card opens its details', async page => {
+  await signIn(page);
+  await page.goto(`${BASE}/player/${env.VERIFY_BATTLE_USER}`);
+  await page.waitForSelector('#dex-grid .dex-card', { timeout: 10000 }).catch(() => { throw new Fail('no Pokédex cards on the profile'); });
+  const order = await page.evaluate(() => [...document.querySelectorAll('h2')].map(h => h.textContent.trim()));
+  const at = n => order.findIndex(t => t.toLowerCase().startsWith(n));
+  check(at('pokédex') >= 0 && at('pokédex') < at('stats'), `Pokédex is not above Stats: ${order.join(' | ')}`);
+  check(at('trade cards') > at('pokédex') && at('trade cards') < at('stats'), `Trade Cards is not right under the Pokédex: ${order.join(' | ')}`);
+  check(at('puzzle battle') >= 0 && at('puzzle battle') < at('stats'), `Puzzle Battle stats are not on top: ${order.join(' | ')}`);
+  await page.waitForFunction(() => /Rating|win rate/.test(document.getElementById('battle-stats').textContent), null, { timeout: 10000 })
+    .catch(() => { throw new Fail('battle stats stayed empty on the profile'); });
+  const first = page.locator('#dex-grid .dex-card').first();
+  const name = await first.getAttribute('aria-label');
+  await first.click();
+  await page.waitForSelector('#dex-dialog[open] #dex-title', { timeout: 5000 }).catch(() => { throw new Fail('clicking a card did not open the details'); });
+  const text = await page.locator('#dex-dialog').innerText();
+  check(/Battle move/i.test(text) && /Copies caught/i.test(text), `details are missing sections: ${text.slice(0, 200)}`);
+  const shots = [await shot(page, 'profile-dex-dialog')];
+  await page.keyboard.press('Escape');
+  check(await page.locator('#dex-dialog[open]').count() === 0, 'Escape did not close the details');
+  return { detail: `order: ${order.slice(0, 4).join(' > ')}; opened ${name}`, shots };
 });
 
 scenario('battle-resume', 'Battle: Next can\'t skip an untried puzzle, leaving and coming back keeps it, giving up is a loss', async page => {
@@ -438,6 +460,21 @@ scenario('battle-fx', 'every attack type plays, lands (calls back) and cleans up
     return out;
   });
   check(res.left === 0, `${res.left} effect nodes left behind`);
+  // The spotlight lifts the battle panel above a dimmed page, then puts everything back.
+  const spot = await page.evaluate(async () => {
+    const hud = document.getElementById('battle-hud');
+    const arena = document.createElement('div'); arena.className = 'bta'; hud.appendChild(arena);
+    const off = btaSpotlight(arena);
+    await new Promise(r => setTimeout(r, 300));
+    const on = { front: hud.classList.contains('bta-front'), dim: +getComputedStyle(document.querySelector('.bta-backdrop')).opacity };
+    off();
+    await new Promise(r => setTimeout(r, 500));
+    const after = { front: hud.classList.contains('bta-front'), backdrops: document.querySelectorAll('.bta-backdrop').length };
+    arena.remove();
+    return { on, after };
+  });
+  check(spot.on.front && spot.on.dim > 0.9, `spotlight did not come on: ${JSON.stringify(spot.on)}`);
+  check(!spot.after.front && spot.after.backdrops === 0, `spotlight did not clean up: ${JSON.stringify(spot.after)}`);
   check(res.types.slice(0, 5) === 'gfweh', `type lookups ${res.types}: expected gfweh...`);
   const slow = Object.entries(res).filter(([k, v]) => v && v.ms > 900);
   check(!slow.length, `too slow: ${JSON.stringify(slow)}`);
