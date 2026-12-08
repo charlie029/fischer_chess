@@ -440,14 +440,16 @@ function renderPokedex() {
     const has = e.count > 0;
     const num = '#' + String(e.id).padStart(3, '0');
     const color = DEX_COLORS[e.rarity] || '#333';
-    const img = `<img src="${e.image}" alt="${has ? e.name : 'Unknown Pokémon'}" loading="lazy"
+    const shown = has && e.evolved ? e.form_name : e.name;   // an evolved partner shows its current form
+    const img = `<img src="${has && e.evolved ? e.form_image : e.image}" alt="${has ? shown : 'Unknown Pokémon'}" loading="lazy"
       style="width:64px;height:64px;image-rendering:pixelated;${has ? '' : 'filter:brightness(0);opacity:.35;'}">`;
-    return `<button type="button" class="dex-card" data-id="${e.id}" aria-label="${e.name}, details" title="${e.name} (${e.rarity}${e.type ? ', ' + e.type : ''}) ×${e.count}"
+    return `<button type="button" class="dex-card" data-id="${e.id}" aria-label="${shown}${e.evolved ? ' (evolved from ' + e.name + ')' : ''}, details" title="${shown}${e.evolved ? ' (evolved from ' + e.name + ')' : ''} (${e.rarity}${e.type ? ', ' + e.type : ''}) ×${e.count}"
       style="border:2px solid ${color};">
       ${e.count > 1 ? `<span style="position:absolute;top:2px;right:4px;font-size:.65em;color:#e94560;font-weight:bold;">×${e.count}</span>` : ''}
       <span style="position:absolute;top:2px;left:4px;font-size:.6em;color:#666;">${num}</span>
       ${img}
-      <div style="font-size:.65em;color:#e0e0e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.name}</div>
+      <div style="font-size:.65em;color:#e0e0e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${shown}</div>
+      ${e.evolved ? `<div class="dex-from" style="font-size:.55em;color:#8e9bb5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">from ${e.name}</div>` : ''}
     </button>`;
   }).join('') || '<p style="color:#666">No Pokémon caught yet. Solve puzzles and win battles to catch some!</p>';
 }
@@ -464,10 +466,10 @@ function dexSection(title, html) { return `<div class="dex-sec"><h3>${title}</h3
 function renderDexDetail(d) {
   const num = '#' + String(d.id).padStart(3, '0'), rc = DEX_COLORS[d.rarity] || '#aaa';
   let h = `<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
-    <img src="${d.animated}" alt="" onerror="this.onerror=null;this.src='${d.image}'" style="width:96px;height:96px;image-rendering:pixelated;object-fit:contain;">
+    <img src="${d.form.animated}" alt="" onerror="this.onerror=null;this.src='${d.form.image}'" style="width:96px;height:96px;image-rendering:pixelated;object-fit:contain;">
     <div style="flex:1;min-width:180px;">
-      <div style="color:#888;font-size:.8em;">${num}</div>
-      <h2 id="dex-title" style="margin:0 0 6px;color:#e0e0e0;text-transform:none;letter-spacing:0;font-size:1.5em;">${esc(d.name)}</h2>
+      <div style="color:#888;font-size:.8em;">${num}${d.form.evolved ? ` · evolved from ${esc(d.name)}` : ''}</div>
+      <h2 id="dex-title" style="margin:0 0 6px;color:#e0e0e0;text-transform:none;letter-spacing:0;font-size:1.5em;">${esc(d.form.name)}</h2>
       <span class="dex-chip" style="background:${TYPE_COLORS[d.type] || '#aaa'}">${esc(d.type)}</span>
       <span class="dex-chip" style="background:#222;color:${rc};border:1px solid ${rc};">${esc(d.rarity)}</span>
       ${d.is_partner ? '<span class="dex-chip" style="background:#8e5cd9;color:#fff;">⭐ Your partner</span>' : ''}
@@ -485,7 +487,7 @@ function renderDexDetail(d) {
     const p = d.partner;
     if (p) {
       const pct = p.xp_to_next ? Math.round(p.xp_in_level / p.xp_to_next * 100) : 100;
-      let g = `<div style="font-size:.9em;">Level <b>${p.level}</b>${p.max_level ? ' (max)' : ''} · ${p.xp} XP${p.name !== d.name ? ` · looks like <b>${esc(p.name)}</b> right now` : ''}</div>
+      let g = `<div style="font-size:.9em;">Level <b>${p.level}</b>${p.max_level ? ' (max)' : ''} · ${p.xp} XP</div>
         <div class="dex-bar" style="margin:4px 0 6px;" role="meter" aria-label="XP to next level" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%"></div></div>`;
       g += `<div style="font-size:.8em;color:#888;">${p.evolves_into ? `Evolves into ${esc(p.evolves_into)} at level ${p.evolves_at}` : 'No more evolutions'}${p.badge ? ` · ${p.badge.emoji} ${esc(p.badge.label)} badge` : ''}</div>`;
       const max = Math.max(1, ...p.radar.map(r => r.points));
@@ -497,8 +499,8 @@ function renderDexDetail(d) {
   }
   if (d.line.length > 1) {
     h += dexSection('Evolution line', '<div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">' + d.line.map((x, i) =>
-      `${i ? '<span style="color:#666">→</span>' : ''}<div style="text-align:center;font-size:.7em;opacity:${x.owned ? 1 : .4};${x.here ? 'outline:2px solid #e94560;border-radius:8px;' : ''}padding:2px;">
-        <img src="${x.image}" alt="" style="width:48px;height:48px;image-rendering:pixelated;display:block;margin:0 auto;">${esc(x.name)}${x.owned ? '' : '<br>not caught'}</div>`).join('') + '</div>');
+      `${i ? '<span style="color:#666">→</span>' : ''}<div style="text-align:center;font-size:.7em;opacity:${x.owned || x.id === d.form.id ? 1 : .4};${x.id === d.form.id ? 'outline:2px solid #e94560;border-radius:8px;' : ''}padding:2px;">
+        <img src="${x.image}" alt="" style="width:48px;height:48px;image-rendering:pixelated;display:block;margin:0 auto;">${esc(x.name)}${x.owned ? '' : x.id === d.form.id ? '<br>current form' : '<br>not caught'}</div>`).join('') + '</div>');
   }
   dexBody.innerHTML = h;
 }

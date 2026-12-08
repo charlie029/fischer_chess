@@ -131,12 +131,21 @@ scenario('profile-dex', 'profile: Pokédex and Trade Cards are on top, Battle st
   await page.waitForFunction(() => /Rating|win rate/.test(document.getElementById('battle-stats').textContent), null, { timeout: 10000 })
     .catch(() => { throw new Fail('battle stats stayed empty on the profile'); });
   const first = page.locator('#dex-grid .dex-card').first();
+  // A partner that has evolved shows its current form on the card (the fixture's Pidgeotto is level 10, so Pidgeot).
+  const evo = page.locator('#dex-grid .dex-card[data-id="17"]');
+  check(await evo.count() === 1, 'the fixture user should have Pidgeotto (#17)');
+  const evoSrc = await evo.locator('img').getAttribute('src');
+  const evoText = await evo.innerText();
+  check(/\/18\.png$/.test(evoSrc) && /Pidgeot\b/.test(evoText) && /from Pidgeotto/.test(evoText),
+        `Pidgeotto at level 10 should show as Pidgeot: img ${evoSrc}, text "${evoText.replace(/\s+/g, ' ')}"`);
+  const shots0 = [await shot(page, 'profile-dex-evolved')];
   const name = await first.getAttribute('aria-label');
   await first.click();
   await page.waitForSelector('#dex-dialog[open] #dex-title', { timeout: 5000 }).catch(() => { throw new Fail('clicking a card did not open the details'); });
+  check((await page.locator('#dex-title').innerText()).trim() === 'Pidgeot', 'the pop-up should be titled with the evolved form');
   const text = await page.locator('#dex-dialog').innerText();
   check(/Battle move/i.test(text) && /Copies caught/i.test(text), `details are missing sections: ${text.slice(0, 200)}`);
-  const shots = [await shot(page, 'profile-dex-dialog')];
+  const shots = [...shots0, await shot(page, 'profile-dex-dialog')];
   await page.keyboard.press('Escape');
   check(await page.locator('#dex-dialog[open]').count() === 0, 'Escape did not close the details');
   return { detail: `order: ${order.slice(0, 4).join(' > ')}; opened ${name}`, shots };

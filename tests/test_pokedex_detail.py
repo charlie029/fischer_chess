@@ -72,6 +72,50 @@ class DetailTest(unittest.TestCase):
         self.conn.commit()
         self.assertTrue(pokedex.get_detail(self.conn, self.uid["bobby"], CHARMANDER)["is_partner"])
 
+    def set_xp(self, user, pid, xp):
+        self.conn.execute("INSERT OR REPLACE INTO partner_xp (user_id, pokemon_id, xp) VALUES (?, ?, ?)", (self.uid[user], pid, xp))
+        self.conn.commit()
+
+    def entry(self, user, pid):
+        return pokedex.get_pokedex(self.conn, self.uid[user])["entries"][pid - 1]
+
+    def test_grid_entry_shows_the_evolved_form(self):
+        import partner
+        self.give("bobby", CHARMANDER)
+        e = self.entry("bobby", CHARMANDER)
+        self.assertEqual((e["form_id"], e["evolved"]), (CHARMANDER, False))   # level 1
+        self.set_xp("bobby", CHARMANDER, partner.xp_for_level(5))
+        e = self.entry("bobby", CHARMANDER)
+        self.assertEqual((e["id"], e["name"], e["form_id"], e["form_name"], e["evolved"]), (4, "Charmander", 5, "Charmeleon", True))
+        self.assertEqual(e["form_image"], "/static/pokedex/5.png")
+        self.set_xp("bobby", CHARMANDER, partner.xp_for_level(10))
+        self.assertEqual(self.entry("bobby", CHARMANDER)["form_name"], "Charizard")
+
+    def test_evolving_does_not_change_the_dex_count(self):
+        import partner
+        self.give("bobby", CHARMANDER)
+        self.set_xp("bobby", CHARMANDER, partner.xp_for_level(10))
+        dex = pokedex.get_pokedex(self.conn, self.uid["bobby"])
+        self.assertEqual((dex["unique"], dex["total_caught"], dex["total"]), (1, 1, 151))
+        self.assertEqual(self.entry("bobby", 5)["count"], 0)   # Charmeleon itself is still not caught
+
+    def test_uncaught_or_single_stage_never_looks_evolved(self):
+        self.set_xp("bobby", PIKACHU, 99999)   # XP without a catch is ignored
+        self.assertFalse(self.entry("bobby", PIKACHU)["evolved"])
+        self.give("bobby", MEWTWO)
+        self.set_xp("bobby", MEWTWO, 99999)
+        self.assertFalse(self.entry("bobby", MEWTWO)["evolved"])
+
+    def test_detail_uses_the_evolved_form(self):
+        import partner
+        self.give("bobby", CHARMANDER)
+        self.set_xp("bobby", CHARMANDER, partner.xp_for_level(5))
+        d = pokedex.get_detail(self.conn, self.uid["bobby"], CHARMANDER)
+        self.assertEqual(d["name"], "Charmander")
+        self.assertEqual((d["form"]["name"], d["form"]["evolved"]), ("Charmeleon", True))
+        self.assertEqual(d["form"]["animated"], "/static/pokedex/anim/5.gif")
+        self.assertFalse(pokedex.get_detail(self.conn, self.uid["bobby"], PIKACHU)["form"]["evolved"])
+
     def test_out_of_range(self):
         self.assertIsNone(pokedex.get_detail(self.conn, self.uid["bobby"], 0))
         self.assertIsNone(pokedex.get_detail(self.conn, self.uid["bobby"], 152))

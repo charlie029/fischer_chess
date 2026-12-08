@@ -203,8 +203,13 @@ def get_detail(conn, user_id, pokemon_id):
     chain = partner._chain(pokemon_id, user_id)
     owned = {r[0] for r in conn.execute("SELECT DISTINCT pokemon_id FROM pokedex_catches WHERE user_id = ?", (user_id,))}
     out["line"] = [{"id": i, "name": NAMES[i - 1], "image": sprite(i), "owned": i in owned, "here": i == pokemon_id} for i in chain]
+    out["form"] = {"id": pokemon_id, "name": NAMES[pokemon_id - 1], "image": sprite(pokemon_id), "animated": out["animated"], "evolved": False}
     if copies:
         out["partner"] = partner.describe(conn, user_id, pokemon_id)
+        form = out["partner"]["id"]   # what the partner looks like at its level
+        out["form"] = {"id": form, "name": NAMES[form - 1], "image": sprite(form),
+                       "animated": f"/static/pokedex/anim/{form}.gif", "evolved": form != pokemon_id}
+        out["type"], out["move"] = type_of(form)   # the type and move it fights with
         row = conn.execute("SELECT pokemon_id FROM partner_active WHERE user_id = ?", (user_id,)).fetchone()
         out["is_partner"] = bool(row and row[0] == pokemon_id)
     return out
@@ -217,6 +222,16 @@ def get_pokedex(conn, user_id):
         (user_id,))}
     entries = [{"id": i, "name": NAMES[i - 1], "rarity": rarity_of(i), "image": sprite(i),
                 "type": type_of(i)[0], "count": counts.get(i, 0)} for i in range(1, TOTAL + 1)]
+    # A caught Pokémon that has levelled up as a partner looks like its current form (display only:
+    # the caught species, its number and the 151 count do not change).
+    import partner   # imported here: partner.py imports this module
+    xp = {r[0]: r[1] for r in conn.execute("SELECT pokemon_id, xp FROM partner_xp WHERE user_id = ?", (user_id,))}
+    for e in entries:
+        form = partner.form_for(e["id"], partner.level_of(xp.get(e["id"], 0)), user_id) if e["count"] else e["id"]
+        e["form_id"], e["form_name"], e["form_image"] = form, NAMES[form - 1], sprite(form)
+        e["evolved"] = form != e["id"]
+        if e["evolved"]:
+            e["type"] = type_of(form)[0]
     return {"entries": entries, "unique": len(counts), "total_caught": sum(counts.values()),
             "total": TOTAL}
 
