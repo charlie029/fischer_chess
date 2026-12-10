@@ -8,7 +8,7 @@ anyway). The battle itself is a normal, winnable one. A checklist of five tasks 
   1. finish a chess.com rapid game            (claimed by the player, confirmed by a parent)
   2. 3 ChessTempo puzzles right in a row      (claimed, confirmed by a parent)
   3. 3 ChessTempo endgames right in a row     (claimed, confirmed by a parent)
-  4. train 4 ChessTempo endgames              (claimed, confirmed by a parent)
+  4. train 4 ChessTempo openings              (claimed, confirmed by a parent)
   5. win a Puzzle Battle with no mistakes     (checked automatically from the battle)
 
 ChessTempo and chess.com are not read by a script, so a parent's confirmation (the same PIN as the
@@ -32,7 +32,7 @@ TASKS = [
     {"key": "rapid", "label": "Finish a chess.com rapid game", "kind": "claim", "hint": "Play it on chess.com"},
     {"key": "puzzle_streak", "label": "3 ChessTempo puzzles right in a row", "kind": "claim", "hint": "Tactics streak"},
     {"key": "endgame_streak", "label": "3 ChessTempo endgames right in a row", "kind": "claim", "hint": "Endgame streak"},
-    {"key": "endgame_train", "label": "Train 4 ChessTempo endgames", "kind": "claim", "hint": "Endgame training"},
+    {"key": "opening_train", "label": "Train 4 ChessTempo openings", "kind": "claim", "hint": "ChessTempo opening training"},
     {"key": "flawless", "label": "Win a Puzzle Battle with no mistakes", "kind": "auto", "hint": "Checked automatically"},
 ]
 TASK_KEYS = [t["key"] for t in TASKS]

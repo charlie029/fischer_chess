@@ -525,7 +525,7 @@ c.execute("DELETE FROM pokedex_catches WHERE user_id = ? AND pokemon_id = 145", 
 now = datetime.now(timezone.utc); f = "%Y-%m-%dT%H:%M:%SZ"
 cur = c.execute("INSERT INTO legendary_quests (user_id, pokemon_id, started_at, expires_at) VALUES (?, 145, ?, ?)",
                 (uid, now.strftime(f), (now + timedelta(days=3)).strftime(f)))
-for k in ["rapid", "puzzle_streak", "endgame_streak", "endgame_train", "flawless"]:
+for k in ["rapid", "puzzle_streak", "endgame_streak", "opening_train", "flawless"]:
     c.execute("INSERT INTO legendary_tasks (quest_id, task) VALUES (?, ?)", (cur.lastrowid, k))
 c.commit()
 `;
@@ -562,7 +562,7 @@ scenario('legendary-flow', 'Legendary Challenge: checklist, claims, parent PIN, 
   shots.push(await shot(page, 'legendary-checklist'));
 
   // The player claims four tasks; none counts yet.
-  for (const [i, k] of ['rapid', 'puzzle_streak', 'endgame_streak', 'endgame_train'].entries()) {
+  for (const [i, k] of ['rapid', 'puzzle_streak', 'endgame_streak', 'opening_train'].entries()) {
     await page.click(`[data-claim="${k}"]`);
     await page.waitForFunction(n => document.querySelectorAll('#legend-card .lg-wait').length === n, i + 1, { timeout: 5000 });
   }

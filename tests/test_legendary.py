@@ -83,9 +83,13 @@ class LegendaryTest(Base):
     def test_a_legendary_foe_starts_a_three_day_challenge_with_five_tasks(self):
         q = self.quest()
         self.assertEqual((q["pokemon"]["name"], q["done"], q["total"], q["ready"]), ("Zapdos", 0, 5, False))
-        self.assertEqual([t["key"] for t in q["tasks"]], ["rapid", "puzzle_streak", "endgame_streak", "endgame_train", "flawless"])
+        self.assertEqual([t["key"] for t in q["tasks"]], ["rapid", "puzzle_streak", "endgame_streak", "opening_train", "flawless"])
         self.assertEqual(q["seconds_left"], 3 * 24 * 3600)
         self.assertEqual(q["expires_at"], "2026-12-12T12:00:00Z")
+
+    def test_task_four_is_chesstempo_opening_training(self):
+        t = next(t for t in self.quest()["tasks"] if t["key"] == "opening_train")
+        self.assertEqual((t["label"], t["hint"], t["kind"]), ("Train 4 ChessTempo openings", "ChessTempo opening training", "claim"))
 
     def test_no_challenge_for_a_common_foe_or_a_legendary_already_caught(self):
         self.assertIsNone(self.quest(foe=RATTATA))
@@ -185,7 +189,7 @@ class LegendaryTest(Base):
     # the catch
     def test_cannot_throw_until_all_five_are_confirmed(self):
         self.quest()
-        self.confirm(["rapid", "puzzle_streak", "endgame_streak", "endgame_train"])
+        self.confirm(["rapid", "puzzle_streak", "endgame_streak", "opening_train"])
         with self.assertRaises(LegendaryError):
             legendary.throw_ball(self.conn, self.uid, Rng(0.0), now=T0)
 
