@@ -62,6 +62,8 @@
   </div>
   <div id="status"></div>
 
+  <div id="legend-parent" class="chart-wrap" style="display:none;border:2px solid #ffd700;"></div>
+
   <h2 id="pokedex">Pokédex</h2>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
     <span id="dex-summary" style="color:#e0e0e0;font-weight:bold;"></span>
@@ -239,6 +241,7 @@ async function loadAll() {
   renderPuzzles(puzzles);
   renderGames(games);
   renderBadges(badgeData);
+  loadLegend();
   loadPokedex();
   loadBattleStats();
   loadTrades();
@@ -553,6 +556,70 @@ async function loadBattleStats() {
     }
     el.innerHTML = html;
   } catch (e) { el.textContent = 'Could not load battle stats.'; }
+}
+
+// --- Legendary Challenge: parent confirmation ---------------------------------
+const LG_ICON = {confirmed: '✅', claimed: '⏳', declined: '↩️', open: '⬜'};
+let legendApprovals = true;
+
+function legendLeftText(q) {
+  if (q.ready) return 'all five done: ready to catch';
+  const s = Math.max(0, Math.floor((Date.parse(q.expires_at) - Date.now()) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
+  return d ? `${d} d ${h} h left` : `${h} h left`;
+}
+
+function renderLegend(q) {
+  const el = document.getElementById('legend-parent');
+  if (!q) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const rows = q.tasks.map(t => {
+    let right = '';
+    if (t.status === 'claimed') right = `<button type="button" data-act="confirm" data-task="${t.key}">Confirm</button>
+      <button type="button" data-act="decline" data-task="${t.key}" style="background:transparent">Decline</button>`;
+    else if (t.kind === 'auto') right = '<span style="color:#888;font-size:.8em">automatic</span>';
+    const sub = t.status === 'claimed' ? 'Says they did it. Check, then confirm.' : t.status === 'confirmed' ? 'Confirmed' : t.status === 'declined' ? 'Declined, can be sent again' : 'Not done yet';
+    return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #2a2a40;">
+      <span style="width:24px;text-align:center">${LG_ICON[t.status] || '⬜'}</span>
+      <div style="flex:1">${esc(t.label)}<div style="color:#888;font-size:.78em">${esc(sub)}</div></div>${right}</div>`;
+  }).join('');
+  const waiting = q.waiting;
+  el.style.display = '';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <img src="${q.pokemon.image}" alt="" style="width:48px;height:48px;image-rendering:pixelated;filter:drop-shadow(0 0 8px #ffd700)">
+      <div style="flex:1;min-width:200px"><strong style="color:#ffd700">⚡ Legendary Challenge: ${esc(q.pokemon.name)}</strong>
+      <div style="color:#aaa;font-size:.85em">${q.done} of ${q.total} done · ${esc(legendLeftText(q))}</div></div></div>
+    <div style="margin-top:8px">${rows}</div>
+    ${waiting ? `<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <label for="lg-pin" style="font-size:.85em;color:#aaa">Parent PIN</label>
+      <input id="lg-pin" type="password" autocomplete="off" inputmode="numeric" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:4px;width:110px;">
+      <button type="button" id="lg-confirm-all">Confirm all waiting (${waiting})</button></div>`
+      : '<div style="margin-top:8px;color:#888;font-size:.85em;">Nothing is waiting for a parent right now.</div>'}
+    ${legendApprovals ? '' : '<div style="margin-top:6px;color:#ffb347;font-size:.8em">Parent approval is off: set FISCHER_PARENT_PIN on the server.</div>'}
+    <div id="lg-parent-msg" role="status" aria-live="polite" style="margin-top:6px;font-size:.85em;"></div>`;
+  el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => legendResolve(`/tasks/${b.dataset.task}/${b.dataset.act}`));
+  const all = document.getElementById('lg-confirm-all');
+  if (all) all.onclick = () => legendResolve('/confirm-all');
+}
+
+async function legendResolve(path) {
+  const msg = document.getElementById('lg-parent-msg'), pinEl = document.getElementById('lg-pin');
+  const pin = pinEl ? pinEl.value : '';
+  if (!pin) { msg.style.color = '#ff6b6b'; msg.textContent = 'Type the parent PIN first.'; if (pinEl) pinEl.focus(); return; }
+  const r = await fetch(`/api/db/users/${encodeURIComponent(USER)}/legendary${path}`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pin})});
+  const data = await r.json();
+  if (!r.ok) { msg.style.color = '#ff6b6b'; msg.textContent = data.error || 'That did not work.'; return; }
+  renderLegend(data.legendary);
+  const m2 = document.getElementById('lg-parent-msg');
+  if (m2) { m2.style.color = '#4ecca3'; m2.textContent = data.legendary && data.legendary.ready ? 'All five are confirmed. They can throw the ball now!' : 'Saved.'; }
+}
+
+async function loadLegend() {
+  try {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(USER)}/legendary`).then(x => x.json());
+    legendApprovals = r.approvals_enabled !== false;
+    renderLegend(r.legendary);
+  } catch (e) { /* the section stays hidden */ }
 }
 
 // --- Trade Cards -------------------------------------------------------------

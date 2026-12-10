@@ -224,6 +224,28 @@
   #promo-picker { position:absolute; z-index:20; display:flex; flex-direction:column; background:#f4efd8; border-radius:6px; box-shadow:0 4px 18px #000a; overflow:hidden; }
   #promo-picker button { border:0; padding:0; background-color:#f4efd8; background-size:90%; background-repeat:no-repeat; background-position:center; cursor:pointer; border-radius:0; }
   #promo-picker button:hover, #promo-picker button:focus { background-color:#ffd96b; }
+  /* ---- Legendary Challenge (legendary.py) ---- */
+  #legend-card { display:none; max-width:900px; margin:0 auto 14px; background:#16213e; border:2px solid #ffd700; border-radius:12px; padding:12px 16px; }
+  body[data-tab="battle"] #legend-card.on { display:block; }
+  #legend-card h3 { color:#ffd700; font-size:1.05em; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #legend-card h3 img { width:48px; height:48px; image-rendering:pixelated; filter:drop-shadow(0 0 8px #ffd700); }
+  .lg-left { margin-left:auto; font-size:.8em; background:#2a2a40; border-radius:10px; padding:2px 10px; color:#ffb347; }
+  .lg-bar { background:#2a2a40; border-radius:4px; height:8px; margin:8px 0 2px; overflow:hidden; } .lg-bar > div { background:#ffd700; height:100%; transition:width .4s; }
+  .lg-row { display:flex; align-items:center; gap:10px; padding:7px 0; border-top:1px solid #2a2a40; font-size:.92em; }
+  .lg-row .ic { width:24px; text-align:center; } .lg-row .grow { flex:1; } .lg-row .sub { color:#888; font-size:.8em; }
+  .lg-row button, #lg-throw { padding:4px 12px; font-size:.85em; }
+  .lg-wait { font-size:.75em; background:#3a2f12; color:#ffd700; border-radius:10px; padding:2px 10px; }
+  #lg-throw { background:#e94560; color:#fff; font-weight:bold; padding:8px 18px; font-size:1em; margin-top:8px; }
+  #lg-throw:disabled { background:#2a2a40; color:#888; font-weight:normal; }
+  #tabs button.legend-live::before { content:'⚡ '; }
+  .lg-miss .pokeball { animation:ball-miss 1.6s ease-in-out both; } .lg-miss .pokeball::after { animation:none; }
+  @keyframes ball-miss {
+    0% { opacity:1; transform:translateY(-170px) rotate(0); } 20% { opacity:1; transform:translateY(0); }
+    25% { transform:translateY(-16px); } 30% { transform:translateY(0) rotate(0); }
+    40% { transform:rotate(-24deg); } 50% { transform:rotate(20deg); } 58% { transform:rotate(-14deg); } 66% { transform:rotate(0); }
+    80% { opacity:1; transform:scale(1.1); } 100% { opacity:0; transform:scale(1.8); }
+  }
+  .lg-appear img { width:96px; height:96px; image-rendering:pixelated; filter:drop-shadow(0 0 14px #ffd700); }
   /* Battle */
   #battle-hud { background:#16213e; border:2px solid #8e5cd9; border-radius:12px; padding:10px 14px; margin:0 auto 14px; max-width:900px; }
   .bt-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
@@ -455,6 +477,7 @@
     </div>
   </div>
   <!-- Puzzle Battle: your fighter, puzzle filters and the start button -->
+  <div id="legend-card" role="region" aria-label="Legendary Challenge"></div>
   <div id="battle-panel" role="region" aria-labelledby="battle-modal-title">
     <h3 id="battle-modal-title" style="color:#e94560;margin-bottom:4px;">⚔️ Puzzle Battle</h3>
     <div id="battle-record" style="color:#888;font-size:.85em;margin-bottom:10px;"></div>
@@ -1666,10 +1689,11 @@ let battleState = null;
 const bEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function loadBattle() {
-  if (!activeProfile) { battleState = null; renderBattleHud(); return; }
+  if (!activeProfile) { battleState = null; setLegend(null); renderBattleHud(); return; }
   try {
     const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle`).then(x => x.json());
     battleState = r.battle || null;
+    setLegend(r.legendary || null);
     renderBattleHud();
     return r;
   } catch (e) { return null; }
@@ -1963,6 +1987,7 @@ function btaSpotlight(arena) {
 function updateBattle(b) {
   const prev = btShown && btShown.id === b.id && activeTab === 'battle' ? {me: btShown.me, foe: btShown.foe} : null;
   battleState = b;
+  if (b.status !== 'active') refreshLegend();   // a flawless win may have ticked the challenge's automatic task
   ratingChat((b.last || {}).rating, b.player_rating);
   if (b.status === 'active') {
     renderBattleHud({from: prev});
@@ -2330,10 +2355,132 @@ document.getElementById('bt-start').addEventListener('click', async () => {
   if (!r.ok) { document.getElementById('battle-modal-msg').textContent = data.error || 'Could not start the battle.'; btn.disabled = false; return; }
   btn.disabled = false;
   battleState = data.battle;
+  setLegend(data.legendary);
   syncBattleView();
   chatMsg(`⚔️ ${data.battle.trainer} sent out ${data.battle.foe.name}! Solve puzzles to attack.`, 'sys');
+  if (data.battle.legendary_new && data.legendary) showLegendAppear(data.legendary);
   loadBattlePuzzle();
 });
+
+// ---- Legendary Challenge (legendary.py) ----
+// A legendary foe at battle start opens a 3-day checklist. The kid claims tasks, a parent confirms
+// them on the profile page, and when all five are done the ball can be thrown.
+let legendQuest = null, legendTimer = null;
+const LG_ICON = {confirmed: '✅', claimed: '⏳', declined: '↩️', open: '⬜'};
+const legendUrl = path => `/api/db/users/${encodeURIComponent(activeProfile)}/legendary${path}`;
+
+function legendLeft(q) {
+  const s = Math.max(0, Math.floor((Date.parse(q.expires_at) - Date.now()) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} d ${h} h left` : h ? `${h} h ${m} min left` : `${m} min left`;
+}
+
+// Put a new quest state on the page. null means it ended (caught, or it flew away).
+function setLegend(q, why) {
+  const was = legendQuest;
+  legendQuest = q || null;
+  if (was && !q && why !== 'caught') {
+    const m = was.pokemon;
+    queuePopup(`<img src="${m.image}" alt="" style="width:80px;height:80px;image-rendering:pixelated;opacity:.6">
+      <div><strong style="color:#ffb347">${bEsc(m.name)} flew away</strong></div>
+      <div style="color:#aaa;font-size:.85em;margin-top:4px">The 3 days ran out. Nothing is lost. It can show up again in a later battle.</div>`, '#ffb347', 6000);
+  }
+  renderLegendCard();
+}
+
+function renderLegendCard() {
+  const el = document.getElementById('legend-card'), q = legendQuest;
+  document.getElementById('tab-battle').classList.toggle('legend-live', !!q);
+  clearInterval(legendTimer);
+  if (!q) { el.classList.remove('on'); el.innerHTML = ''; return; }
+  const m = q.pokemon, pct = Math.round(q.done / q.total * 100);
+  const rows = q.tasks.map(t => {
+    let right = '', sub = t.hint;
+    if (t.kind === 'auto') sub = t.status === 'confirmed' ? 'Done: you won a battle without a mistake' : 'Checked automatically when you win a battle without a single wrong move';
+    else if (t.status === 'claimed') { right = '<span class="lg-wait">waiting for a parent</span>'; sub = 'You said you did it. A parent confirms it on your profile page.'; }
+    else if (t.status === 'declined') { right = `<button type="button" data-claim="${t.key}">I did it</button>`; sub = 'A parent said not yet. Do it, then tell them again.'; }
+    else if (t.status === 'open') right = `<button type="button" data-claim="${t.key}">I did it</button>`;
+    return `<div class="lg-row"><span class="ic" aria-hidden="true">${LG_ICON[t.status] || '⬜'}</span>
+      <div class="grow">${bEsc(t.label)}<div class="sub">${bEsc(sub)}</div></div>${right}</div>`;
+  }).join('');
+  const left = q.ready ? '<span class="lg-left" style="color:#4ecca3">all done</span>' : `<span class="lg-left" id="lg-left">${legendLeft(q)}</span>`;
+  const throwBtn = q.ready
+    ? `<button type="button" id="lg-throw">🎯 Throw the Poké Ball (${Math.round(q.next_chance * 100)}% chance${q.tries ? `, try ${q.tries + 1}` : ''})</button>`
+    : `<button type="button" id="lg-throw" disabled>Catch ${bEsc(m.name)} (${q.total - q.done} task${q.total - q.done === 1 ? '' : 's'} left)</button>`;
+  el.innerHTML = `<h3><img src="${m.image}" alt="">⚡ Legendary Challenge: ${bEsc(m.name)}${left}</h3>
+    <div class="lg-bar" role="meter" aria-label="Tasks done" aria-valuemin="0" aria-valuemax="${q.total}" aria-valuenow="${q.done}"><div style="width:${pct}%"></div></div>
+    <div style="font-size:.75em;color:#888;">${q.done} of ${q.total} done</div>${rows}${throwBtn}
+    <div id="lg-msg" role="status" aria-live="polite" style="color:#ff6b6b;font-size:.8em;margin-top:6px;"></div>`;
+  el.classList.add('on');
+  el.querySelectorAll('[data-claim]').forEach(b => b.onclick = () => claimLegendTask(b.dataset.claim, b));
+  document.getElementById('lg-throw').onclick = throwLegendBall;
+  if (!q.ready) legendTimer = setInterval(() => {
+    const n = document.getElementById('lg-left');
+    if (!n) return;
+    if (Date.parse(q.expires_at) <= Date.now()) { clearInterval(legendTimer); refreshLegend(); } else n.textContent = legendLeft(q);
+  }, 30000);
+}
+
+async function refreshLegend() {
+  if (!activeProfile) { setLegend(null); return; }
+  try {
+    const r = await fetch(legendUrl('')).then(x => x.json());
+    const before = legendQuest && legendQuest.tasks.find(t => t.key === 'flawless');
+    const after = r.legendary && r.legendary.tasks.find(t => t.key === 'flawless');
+    setLegend(r.legendary);
+    if (before && after && before.status !== 'confirmed' && after.status === 'confirmed')
+      chatMsg('✅ Flawless win! That task is done for the Legendary Challenge.', 'ok');
+  } catch (e) { /* the card stays as it was */ }
+}
+
+async function claimLegendTask(key, btn) {
+  btn.disabled = true;
+  const r = await fetch(legendUrl(`/tasks/${key}/claim`), {method: 'POST'});
+  const data = await r.json();
+  if (!r.ok) { document.getElementById('lg-msg').textContent = data.error || 'Could not send that.'; btn.disabled = false; return; }
+  setLegend(data.legendary);
+}
+
+// A wild legendary at the start of a battle: a banner, and the checklist is already open above the arena.
+function showLegendAppear(q) {
+  const m = q.pokemon;
+  queuePopup(`<div class="lg-appear"><img src="${m.animated}" alt="" onerror="this.onerror=null;this.src='${m.image}'"></div>
+    <div style="margin-top:6px"><strong style="color:#ffd700;font-size:1.25em">⚡ A wild ${bEsc(m.name)} appeared!</strong></div>
+    <div style="color:#ccc;font-size:.9em;margin-top:6px;max-width:300px">Finish the <b>Legendary Challenge</b> in 3 days to catch it. Your checklist is above the battle.</div>
+    <div style="color:#888;font-size:.75em;margin-top:8px">Tap to start fighting</div>`, '#ffd700', 9000);
+  chatMsg(`⚡ A wild ${m.name} appeared! The Legendary Challenge checklist is open on the Puzzle Battle tab.`, 'sys');
+  document.getElementById('legend-card').scrollIntoView({block: 'nearest'});
+}
+
+async function throwLegendBall() {
+  const btn = document.getElementById('lg-throw');
+  btn.disabled = true;
+  const r = await fetch(legendUrl('/throw'), {method: 'POST'});
+  const data = await r.json();
+  if (!r.ok) { document.getElementById('lg-msg').textContent = data.error || 'Could not throw.'; btn.disabled = false; return; }
+  const m = data.pokemon;
+  if (data.caught) {
+    setLegend(null, 'caught');
+    showCatchNotification({id: m.id, name: m.name, image: m.image, rarity: 'legendary', new: true});
+    fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/badges`).then(x => x.json()).then(bd => {
+      const a = document.querySelector('#streak-display a[title="Pokédex"]');
+      if (a && bd.progress) a.textContent = `🔴${bd.progress.pokedex || 0}/151`;
+    });
+    loadPartner();
+    if (data.new_badges && data.new_badges.length) data.new_badges.forEach(b => showBadgeNotification && showBadgeNotification(b));
+  } else {
+    setLegend(data.quest);
+    showBrokeFree(m, data.next_chance);
+  }
+}
+
+// The ball shakes and bursts open: the legendary got away this time.
+function showBrokeFree(m, nextChance) {
+  queuePopup(`<div class="anim-stage legendary lg-miss"><div class="pokeball"></div>
+      <img class="poke-reveal" src="${m.image}" alt="${bEsc(m.name)}" style="animation-delay:1.5s"></div>
+    <div class="anim-text" style="animation-delay:1.6s"><strong style="color:#ff9f6b;font-size:1.2em">Oh no! ${bEsc(m.name)} broke free!</strong><br>
+    <span style="color:#ccc;font-size:.9em">Next try: ${Math.round(nextChance * 100)}% chance${nextChance >= 1 ? ' (a sure catch!)' : ''}</span></div>`, '#ff9f6b', 4600);
+}
 
 // Header widget: today's egg (waiting to hatch, or what hatched) and the egg streak.
 async function loadEggStatus() {

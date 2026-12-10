@@ -109,11 +109,13 @@ def main():
     out = args.out or os.path.join(HERE, "out", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(out, exist_ok=True)
     port, password = free_port(), secrets.token_urlsafe(12)
+    parent_pin = "4321"   # throwaway server only; the Legendary Challenge scenario types it in
     base = f"http://127.0.0.1:{port}"
     log_path = os.path.join(work, "server.log")
 
     server_env = dict(os.environ, FISCHER_DB=db_copy, FISCHER_PORT=str(port), FISCHER_HOST="127.0.0.1",
-                      FISCHER_PASSWORD=password, FISCHER_SECRET_KEY=secrets.token_hex(16), FLASK_DEBUG="false")
+                      FISCHER_PASSWORD=password, FISCHER_SECRET_KEY=secrets.token_hex(16), FLASK_DEBUG="false",
+                      FISCHER_PARENT_PIN=parent_pin, FISCHER_LEGENDARY_CHANCE="0")   # no random legendary popups in other scenarios
     with open(log_path, "w") as log:
         server = subprocess.Popen([sys.executable, os.path.join(REPO, "app.py")], cwd=REPO,
                                   env=server_env, stdout=log, stderr=subprocess.STDOUT)
@@ -123,6 +125,7 @@ def main():
             sys.exit("The app did not start.")
         node_env.update(VERIFY_BASE=base, VERIFY_PASSWORD=password, VERIFY_OUT=out,
                         VERIFY_PUZZLE_USER=args.puzzle_user, VERIFY_BATTLE_USER=args.battle_user,
+                        VERIFY_DB=db_copy, VERIFY_PIN=parent_pin,
                         VERIFY_HEADED="1" if args.headed else "",
                         VERIFY_ONLY=",".join(args.scenario or []))
         run = subprocess.run(["node", SCENARIOS], env=node_env, capture_output=True, text=True, timeout=600)

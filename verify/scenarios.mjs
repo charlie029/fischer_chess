@@ -505,6 +505,127 @@ scenario('battle-fx', 'every attack type plays, lands (calls back) and cleans up
   return { detail: 'all 14 effects ran: ' + Object.entries(res).filter(([k, v]) => v && v.ms).map(([k, v]) => `${k}:${v.ms}ms`).join(' '), shots };
 });
 
+// --- Legendary Challenge ---------------------------------------------------------------------
+// A real legendary foe is random, so this plants the quest in the throwaway database (never the
+// real one) and then drives the page: checklist, claims, parent confirmation, throwing the ball.
+const { execFileSync } = require('child_process');
+const py = (code) => execFileSync('python3', ['-c', code, env.VERIFY_DB, env.VERIFY_BATTLE_USER], { encoding: 'utf8' }).trim();
+const PY_HEAD = `
+import sqlite3, sys
+from datetime import datetime, timedelta, timezone
+db, user = sys.argv[1], sys.argv[2]
+c = sqlite3.connect(db)
+uid = c.execute("SELECT id FROM users WHERE username = ?", (user,)).fetchone()[0]
+`;
+const PLANT_QUEST = PY_HEAD + `
+c.execute("UPDATE battles SET status = 'fled' WHERE user_id = ? AND status = 'active'", (uid,))
+c.execute("DELETE FROM legendary_tasks WHERE quest_id IN (SELECT id FROM legendary_quests WHERE user_id = ?)", (uid,))
+c.execute("DELETE FROM legendary_quests WHERE user_id = ?", (uid,))
+c.execute("DELETE FROM pokedex_catches WHERE user_id = ? AND pokemon_id = 145", (uid,))
+now = datetime.now(timezone.utc); f = "%Y-%m-%dT%H:%M:%SZ"
+cur = c.execute("INSERT INTO legendary_quests (user_id, pokemon_id, started_at, expires_at) VALUES (?, 145, ?, ?)",
+                (uid, now.strftime(f), (now + timedelta(days=3)).strftime(f)))
+for k in ["rapid", "puzzle_streak", "endgame_streak", "endgame_train", "flawless"]:
+    c.execute("INSERT INTO legendary_tasks (quest_id, task) VALUES (?, ?)", (cur.lastrowid, k))
+c.commit()
+`;
+const TICK_FLAWLESS = PY_HEAD + `
+c.execute("UPDATE legendary_tasks SET status = 'confirmed' WHERE task = 'flawless' AND quest_id IN "
+          "(SELECT id FROM legendary_quests WHERE user_id = ? AND status = 'active')", (uid,))
+c.commit()
+`;
+const dismissPopups = async page => {
+  await page.evaluate(() => document.querySelectorAll('body > div[role=status]').forEach(d => d.click()));
+  await page.waitForFunction(() => !document.querySelector('body > div[role=status]'), null, { timeout: 12000 });
+};
+
+scenario('legendary-flow', 'Legendary Challenge: checklist, claims, parent PIN, throw until caught', async page => {
+  py(PLANT_QUEST);
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.click('#tab-battle');
+  await page.waitForSelector('#legend-card.on', { timeout: 10000 }).catch(() => { throw new Fail('the checklist did not appear on the Battle tab'); });
+  const shots = [];
+  check(await page.locator('#legend-card .lg-row').count() === 5, 'the checklist should have 5 tasks');
+  check(/Zapdos/.test(await page.locator('#legend-card h3').innerText()), 'the checklist should name Zapdos');
+  check(await page.locator('#tab-battle.legend-live').count() === 1, 'the Battle tab should carry the gold marker');
+  check(await page.locator('#lg-throw').isDisabled(), 'the ball must not be throwable at the start');
+  check(/5 tasks left/.test(await page.locator('#lg-throw').innerText()), `button says "${await page.locator('#lg-throw').innerText()}"`);
+
+  // The "a wild ... appeared" banner (the real trigger is random, so the page function is called directly).
+  await page.evaluate(() => showLegendAppear(legendQuest));
+  await page.waitForFunction(() => /A wild Zapdos appeared!/.test(document.body.innerText), null, { timeout: 5000 });
+  await page.waitForFunction(() => { const i = document.querySelector('.lg-appear img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 })
+    .catch(() => { throw new Fail('the legendary sprite did not load in the "appeared" banner'); });
+  shots.push(await shot(page, 'legendary-appear'));
+  await dismissPopups(page);
+  shots.push(await shot(page, 'legendary-checklist'));
+
+  // The player claims four tasks; none counts yet.
+  for (const [i, k] of ['rapid', 'puzzle_streak', 'endgame_streak', 'endgame_train'].entries()) {
+    await page.click(`[data-claim="${k}"]`);
+    await page.waitForFunction(n => document.querySelectorAll('#legend-card .lg-wait').length === n, i + 1, { timeout: 5000 });
+  }
+  check(/0 of 5 done/.test(await page.locator('#legend-card').innerText()), 'a claim must not count before a parent confirms');
+  check(await page.locator('#lg-throw').isDisabled(), 'still not throwable');
+
+  // A parent confirms on the profile page: a wrong PIN is refused, the right one works.
+  await page.goto(`${BASE}/player/${env.VERIFY_BATTLE_USER}`);
+  await page.waitForSelector('#legend-parent #lg-confirm-all', { timeout: 10000 }).catch(() => { throw new Fail('no parent section on the profile page'); });
+  check(await page.locator('#legend-parent [data-act="confirm"]').count() === 4, 'four claims should be waiting');
+  await page.fill('#lg-pin', '0000');
+  await page.click('#lg-confirm-all');
+  await page.waitForFunction(() => /Wrong parent PIN/.test(document.getElementById('lg-parent-msg').textContent), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('a wrong PIN was not refused'); });
+  check(/0 of 5 done/.test(await page.locator('#legend-parent').innerText()), 'a wrong PIN must not confirm anything');
+  await page.fill('#lg-pin', env.VERIFY_PIN);
+  await page.click('#lg-confirm-all');
+  await page.waitForFunction(() => /4 of 5 done/.test(document.getElementById('legend-parent').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('the parent PIN did not confirm the tasks'); });
+  shots.push(await shot(page, 'legendary-parent'));
+
+  // The flawless-battle task ticks by itself (the win logic itself is covered by the unit tests).
+  py(TICK_FLAWLESS);
+  await page.goto(`${BASE}/`);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.click('#tab-battle');
+  await page.waitForSelector('#lg-throw:not([disabled])', { timeout: 10000 }).catch(() => { throw new Fail('the ball stayed locked with all five done'); });
+  check(/35% chance/.test(await page.locator('#lg-throw').innerText()), `button says "${await page.locator('#lg-throw').innerText()}"`);
+  check(await page.locator('#legend-card .lg-left').innerText().then(t => /all done/.test(t)), 'no clock once all five are done');
+  // chessboard.js animates pieces as loose images on <body>; none may be left stuck over the card.
+  await page.waitForTimeout(1500);
+  const loose = await page.evaluate(() => [...document.querySelectorAll('body > img')]
+    .filter(i => getComputedStyle(i).display !== 'none').map(i => i.className + ' ' + i.getAttribute('src')));
+  check(loose.length === 0, `${loose.length} loose images are on the page after it settled: ${loose.join(', ')}`);
+  shots.push(await shot(page, 'legendary-ready-settled'));
+  shots.push(await shot(page, 'legendary-ready'));
+
+  // The broke-free popup, on demand (the real throw is random).
+  await page.evaluate(() => showBrokeFree(legendQuest.pokemon, 0.65));
+  await page.waitForFunction(() => /broke free/.test(document.body.innerText), null, { timeout: 5000 });
+  await page.waitForTimeout(1900);
+  shots.push(await shot(page, 'legendary-broke-free'));
+  await dismissPopups(page);
+
+  // Throw until caught: never more than 3 tries, each miss raises the chance.
+  let tries = 0, caught = false, chances = [];
+  while (!caught && tries < 3) {
+    chances.push(((await page.locator('#lg-throw').innerText()).match(/(\d+)% chance/) || [])[1]);
+    await page.click('#lg-throw');
+    tries++;
+    await page.waitForSelector('body > div[role=status]', { timeout: 5000 });
+    if (tries === 1) { await page.waitForTimeout(2600); shots.push(await shot(page, 'legendary-throw-result')); }
+    await dismissPopups(page);
+    caught = await page.locator('#legend-card.on').count() === 0;
+  }
+  check(caught, `not caught after ${tries} tries (the 3rd must always catch)`);
+  check(chances.every((c, i) => i === 0 || Number(c) > Number(chances[i - 1])), `chance did not rise after a miss: ${chances}`);
+  const dex = await page.evaluate(async u => (await (await fetch(`/api/db/users/${u}/pokedex/145`)).json()).count, env.VERIFY_BATTLE_USER);
+  check(dex === 1, `Zapdos should be in the Pokédex once, found ${dex}`);
+  check(await page.locator('#tab-battle.legend-live').count() === 0, 'the gold marker should go once the quest is over');
+  return { detail: `caught Zapdos on try ${tries} (chances ${chances.join('%, ')}%)`, shots };
+});
+
 // --- runner -----------------------------------------------------------------------------------
 
 if (process.argv.includes('--list')) {

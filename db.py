@@ -288,6 +288,30 @@ def init_db():
         UNIQUE(user_id, problem_id)
     )""")
 
+    # Legendary Challenge (see legendary.py): one running quest per player, five tasks each.
+    conn.execute("""CREATE TABLE IF NOT EXISTS legendary_quests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        pokemon_id INTEGER NOT NULL,
+        battle_id INTEGER,
+        status TEXT NOT NULL DEFAULT 'active',    -- active, caught, expired
+        started_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        tries INTEGER NOT NULL DEFAULT 0,
+        resolved_at TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_legendary_one_active ON legendary_quests(user_id) WHERE status = 'active'")
+    conn.execute("""CREATE TABLE IF NOT EXISTS legendary_tasks (
+        quest_id INTEGER NOT NULL,
+        task TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',      -- open, claimed, confirmed, declined
+        claimed_at TEXT,
+        resolved_at TEXT,
+        PRIMARY KEY (quest_id, task),
+        FOREIGN KEY (quest_id) REFERENCES legendary_quests(id)
+    )""")
+
     # Migration: add lichess_username to users table
     user_cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
     if "lichess_username" not in user_cols:
