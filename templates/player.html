@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ username }} — Fischer Chess</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<link rel="stylesheet" href="/static/catch-anim.css">
+<script src="/static/catch-anim.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; min-height: 100vh; padding: 24px; }
@@ -44,6 +46,9 @@
   .trade-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; }
   .mini-card { display:inline-flex; flex-direction:column; align-items:center; font-size:.7em; width:60px; }
   .mini-card img { width:40px; height:40px; image-rendering:pixelated; }
+  .lg-wait { font-size:.75em; background:#3a2f12; color:#ffd700; border-radius:10px; padding:2px 10px; white-space:nowrap; }
+  #lg-throw { background:#e94560; color:#fff; font-weight:bold; padding:8px 18px; font-size:1em; margin-top:10px; }
+  #lg-throw:disabled { background:#2a2a40; color:#888; font-weight:normal; }
   .dex-card { position:relative; background:#16213e; border-radius:10px; padding:4px 2px; text-align:center; color:inherit; cursor:pointer; }
   .dex-card:hover, .dex-card:focus-visible { background:#1d2c52; }
   #dex-dialog { margin:auto; background:#16213e; color:#e0e0e0; border:2px solid #8e5cd9; border-radius:14px; padding:18px; width:min(560px, 94vw); max-height:90vh; overflow-y:auto; }
@@ -62,7 +67,7 @@
   </div>
   <div id="status"></div>
 
-  <div id="legend-parent" class="chart-wrap" style="display:none;border:2px solid #ffd700;"></div>
+  <div id="legendary" class="chart-wrap" style="display:none;border:2px solid #ffd700;"></div>
 
   <h2 id="pokedex">Pokédex</h2>
   <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
@@ -558,67 +563,123 @@ async function loadBattleStats() {
   } catch (e) { el.textContent = 'Could not load battle stats.'; }
 }
 
-// --- Legendary Challenge: parent confirmation ---------------------------------
+// --- Legendary Challenge ------------------------------------------------------
+// The whole challenge lives here: the player claims tasks, a parent confirms them with the PIN,
+// and the ball is thrown here too. (The main page only shows the banner and a link.)
 const LG_ICON = {confirmed: '✅', claimed: '⏳', declined: '↩️', open: '⬜'};
-let legendApprovals = true;
+let legendApprovals = true, legendQuest = null, legendTimer = null;
+const legendUrl = path => `/api/db/users/${encodeURIComponent(USER)}/legendary${path}`;
 
 function legendLeftText(q) {
   if (q.ready) return 'all five done: ready to catch';
   const s = Math.max(0, Math.floor((Date.parse(q.expires_at) - Date.now()) / 1000));
-  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600);
-  return d ? `${d} d ${h} h left` : `${h} h left`;
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} d ${h} h left` : h ? `${h} h ${m} min left` : `${m} min left`;
 }
 
 function renderLegend(q) {
-  const el = document.getElementById('legend-parent');
+  const el = document.getElementById('legendary');
+  legendQuest = q || null;
+  clearInterval(legendTimer);
   if (!q) { el.style.display = 'none'; el.innerHTML = ''; return; }
   const rows = q.tasks.map(t => {
-    let right = '';
-    if (t.status === 'claimed') right = `<button type="button" data-act="confirm" data-task="${t.key}">Confirm</button>
-      <button type="button" data-act="decline" data-task="${t.key}" style="background:transparent">Decline</button>`;
-    else if (t.kind === 'auto') right = '<span style="color:#888;font-size:.8em">automatic</span>';
-    const sub = t.status === 'claimed' ? 'Says they did it. Check, then confirm.' : t.status === 'confirmed' ? 'Confirmed' : t.status === 'declined' ? 'Declined, can be sent again' : 'Not done yet';
-    return `<div style="display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #2a2a40;">
-      <span style="width:24px;text-align:center">${LG_ICON[t.status] || '⬜'}</span>
-      <div style="flex:1">${esc(t.label)}<div style="color:#888;font-size:.78em">${esc(sub)}</div></div>${right}</div>`;
+    let right = '', sub = t.hint;
+    if (t.kind === 'auto') {
+      sub = t.status === 'confirmed' ? 'Done: you won a battle without a mistake' : 'Checked automatically when you win a battle without a single wrong move';
+      if (t.status !== 'confirmed') right = '<span style="color:#888;font-size:.8em">automatic</span>';
+    } else if (t.status === 'claimed') {
+      sub = 'Says they did it. A parent checks, then confirms.';
+      right = `<span class="lg-wait">waiting for a parent</span>
+        <button type="button" data-act="confirm" data-task="${t.key}">Confirm</button>
+        <button type="button" data-act="decline" data-task="${t.key}" style="background:transparent">Decline</button>`;
+    } else if (t.status === 'declined') {
+      sub = 'A parent said not yet. Do it, then tell them again.';
+      right = `<button type="button" data-claim="${t.key}">I did it</button>`;
+    } else if (t.status === 'open') {
+      right = `<button type="button" data-claim="${t.key}">I did it</button>`;
+    } else sub = 'Confirmed by a parent';
+    return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #2a2a40;flex-wrap:wrap;">
+      <span style="width:24px;text-align:center" aria-hidden="true">${LG_ICON[t.status] || '⬜'}</span>
+      <div style="flex:1;min-width:180px">${esc(t.label)}<div style="color:#888;font-size:.78em">${esc(sub)}</div></div>
+      <div style="display:flex;gap:6px;align-items:center;">${right}</div></div>`;
   }).join('');
-  const waiting = q.waiting;
+  const left = q.total - q.done;
+  const throwBtn = q.ready
+    ? `<button type="button" id="lg-throw">🎯 Throw the Poké Ball (${Math.round(q.next_chance * 100)}% chance${q.tries ? `, try ${q.tries + 1}` : ''})</button>`
+    : `<button type="button" id="lg-throw" disabled>Catch ${esc(q.pokemon.name)} (${left} task${left === 1 ? '' : 's'} left)</button>`;
   el.style.display = '';
   el.innerHTML = `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-      <img src="${q.pokemon.image}" alt="" style="width:48px;height:48px;image-rendering:pixelated;filter:drop-shadow(0 0 8px #ffd700)">
-      <div style="flex:1;min-width:200px"><strong style="color:#ffd700">⚡ Legendary Challenge: ${esc(q.pokemon.name)}</strong>
-      <div style="color:#aaa;font-size:.85em">${q.done} of ${q.total} done · ${esc(legendLeftText(q))}</div></div></div>
-    <div style="margin-top:8px">${rows}</div>
-    ${waiting ? `<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <img src="${q.pokemon.image}" alt="" style="width:56px;height:56px;image-rendering:pixelated;filter:drop-shadow(0 0 8px #ffd700)">
+      <div style="flex:1;min-width:200px"><strong style="color:#ffd700;font-size:1.1em">⚡ Legendary Challenge: ${esc(q.pokemon.name)}</strong>
+      <div style="color:#aaa;font-size:.85em">${q.done} of ${q.total} done · <span id="lg-left">${esc(legendLeftText(q))}</span></div></div></div>
+    <div style="background:#2a2a40;border-radius:4px;height:8px;margin:8px 0 4px;overflow:hidden" role="meter" aria-label="Tasks done" aria-valuemin="0" aria-valuemax="${q.total}" aria-valuenow="${q.done}">
+      <div style="background:#ffd700;height:100%;width:${Math.round(q.done / q.total * 100)}%"></div></div>
+    <div>${rows}</div>
+    ${q.waiting ? `<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid #2a2a40;padding-top:10px;">
       <label for="lg-pin" style="font-size:.85em;color:#aaa">Parent PIN</label>
       <input id="lg-pin" type="password" autocomplete="off" inputmode="numeric" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #444;padding:4px 8px;border-radius:4px;width:110px;">
-      <button type="button" id="lg-confirm-all">Confirm all waiting (${waiting})</button></div>`
-      : '<div style="margin-top:8px;color:#888;font-size:.85em;">Nothing is waiting for a parent right now.</div>'}
+      <button type="button" id="lg-confirm-all">Confirm all waiting (${q.waiting})</button></div>` : ''}
     ${legendApprovals ? '' : '<div style="margin-top:6px;color:#ffb347;font-size:.8em">Parent approval is off: set FISCHER_PARENT_PIN on the server.</div>'}
-    <div id="lg-parent-msg" role="status" aria-live="polite" style="margin-top:6px;font-size:.85em;"></div>`;
+    ${throwBtn}
+    <div id="lg-msg" role="status" aria-live="polite" style="margin-top:6px;font-size:.85em;min-height:1.2em;"></div>`;
+  el.querySelectorAll('[data-claim]').forEach(b => b.onclick = () => legendClaim(b.dataset.claim, b));
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => legendResolve(`/tasks/${b.dataset.task}/${b.dataset.act}`));
   const all = document.getElementById('lg-confirm-all');
   if (all) all.onclick = () => legendResolve('/confirm-all');
+  document.getElementById('lg-throw').onclick = legendThrow;
+  if (!q.ready) legendTimer = setInterval(() => {
+    const n = document.getElementById('lg-left');
+    if (!n) return;
+    if (Date.parse(q.expires_at) <= Date.now()) { clearInterval(legendTimer); loadLegend(); } else n.textContent = legendLeftText(q);
+  }, 30000);
+}
+
+const legendSay = (text, ok) => { const m = document.getElementById('lg-msg'); if (m) { m.style.color = ok ? '#4ecca3' : '#ff6b6b'; m.textContent = text; } };
+
+async function legendClaim(key, btn) {
+  btn.disabled = true;
+  const r = await fetch(legendUrl(`/tasks/${key}/claim`), {method: 'POST'});
+  const data = await r.json();
+  if (!r.ok) { legendSay(data.error || 'Could not send that.'); btn.disabled = false; return; }
+  renderLegend(data.legendary);
+  legendSay('Sent. Now a parent needs to confirm it.', true);
 }
 
 async function legendResolve(path) {
-  const msg = document.getElementById('lg-parent-msg'), pinEl = document.getElementById('lg-pin');
-  const pin = pinEl ? pinEl.value : '';
-  if (!pin) { msg.style.color = '#ff6b6b'; msg.textContent = 'Type the parent PIN first.'; if (pinEl) pinEl.focus(); return; }
-  const r = await fetch(`/api/db/users/${encodeURIComponent(USER)}/legendary${path}`, {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pin})});
+  const pinEl = document.getElementById('lg-pin'), pin = pinEl ? pinEl.value : '';
+  if (!pin) { legendSay('Type the parent PIN first.'); if (pinEl) pinEl.focus(); return; }
+  const r = await fetch(legendUrl(path), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pin})});
   const data = await r.json();
-  if (!r.ok) { msg.style.color = '#ff6b6b'; msg.textContent = data.error || 'That did not work.'; return; }
+  if (!r.ok) { legendSay(data.error || 'That did not work.'); return; }
   renderLegend(data.legendary);
-  const m2 = document.getElementById('lg-parent-msg');
-  if (m2) { m2.style.color = '#4ecca3'; m2.textContent = data.legendary && data.legendary.ready ? 'All five are confirmed. They can throw the ball now!' : 'Saved.'; }
+  legendSay(data.legendary && data.legendary.ready ? 'All five are confirmed. Time to throw the ball!' : 'Saved.', true);
+}
+
+async function legendThrow() {
+  const btn = document.getElementById('lg-throw');
+  btn.disabled = true;
+  const r = await fetch(legendUrl('/throw'), {method: 'POST'});
+  const data = await r.json();
+  if (!r.ok) { legendSay(data.error || 'Could not throw.'); btn.disabled = false; return; }
+  if (data.caught) {
+    renderLegend(null);
+    showCatchBall(data.pokemon);
+    loadPokedex();                    // the new card appears in the Pokédex below
+    loadTrades();                     // ...and in the trade picker
+    fetch(`/api/db/users/${encodeURIComponent(USER)}/badges`).then(x => x.json()).then(renderBadges).catch(() => {});
+  } else {
+    renderLegend(data.quest);
+    showBrokeFree(data.pokemon, data.next_chance);
+  }
 }
 
 async function loadLegend() {
   try {
-    const r = await fetch(`/api/db/users/${encodeURIComponent(USER)}/legendary`).then(x => x.json());
+    const was = legendQuest;
+    const r = await fetch(legendUrl('')).then(x => x.json());
     legendApprovals = r.approvals_enabled !== false;
     renderLegend(r.legendary);
+    if (was && !r.legendary) showFlewAway(was.pokemon);   // the clock ran out while the page was open
   } catch (e) { /* the section stays hidden */ }
 }
 
