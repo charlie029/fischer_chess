@@ -224,6 +224,13 @@
   #promo-picker { position:absolute; z-index:20; display:flex; flex-direction:column; background:#f4efd8; border-radius:6px; box-shadow:0 4px 18px #000a; overflow:hidden; }
   #promo-picker button { border:0; padding:0; background-color:#f4efd8; background-size:90%; background-repeat:no-repeat; background-position:center; cursor:pointer; border-radius:0; }
   #promo-picker button:hover, #promo-picker button:focus { background-color:#ffd96b; }
+  /* ---- Legendary Challenge (legendary.py): the checklist lives on the profile page; here is a one-line link ---- */
+  #legend-card { display:none; max-width:900px; margin:0 auto 12px; background:#16213e; border:2px solid #ffd700; border-radius:10px; padding:8px 14px; font-size:.9em; }
+  body[data-tab="battle"] #legend-card.on { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #legend-card img { width:36px; height:36px; image-rendering:pixelated; filter:drop-shadow(0 0 6px #ffd700); }
+  #legend-card .lg-text { flex:1; min-width:200px; } #legend-card a { color:#ffd700; font-weight:bold; }
+  #tabs button.legend-live::before { content:'⚡ '; }
+  .lg-appear img { width:96px; height:96px; image-rendering:pixelated; filter:drop-shadow(0 0 14px #ffd700); }
   /* Battle */
   #battle-hud { background:#16213e; border:2px solid #8e5cd9; border-radius:12px; padding:10px 14px; margin:0 auto 14px; max-width:900px; }
   .bt-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
@@ -455,6 +462,7 @@
     </div>
   </div>
   <!-- Puzzle Battle: your fighter, puzzle filters and the start button -->
+  <div id="legend-card" role="region" aria-label="Legendary Challenge"></div>
   <div id="battle-panel" role="region" aria-labelledby="battle-modal-title">
     <h3 id="battle-modal-title" style="color:#e94560;margin-bottom:4px;">⚔️ Puzzle Battle</h3>
     <div id="battle-record" style="color:#888;font-size:.85em;margin-bottom:10px;"></div>
@@ -1666,10 +1674,11 @@ let battleState = null;
 const bEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function loadBattle() {
-  if (!activeProfile) { battleState = null; renderBattleHud(); return; }
+  if (!activeProfile) { battleState = null; setLegend(null); renderBattleHud(); return; }
   try {
     const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/battle`).then(x => x.json());
     battleState = r.battle || null;
+    setLegend(r.legendary || null);
     renderBattleHud();
     return r;
   } catch (e) { return null; }
@@ -1963,6 +1972,7 @@ function btaSpotlight(arena) {
 function updateBattle(b) {
   const prev = btShown && btShown.id === b.id && activeTab === 'battle' ? {me: btShown.me, foe: btShown.foe} : null;
   battleState = b;
+  if (b.status !== 'active') refreshLegend();   // a flawless win may have ticked the challenge's automatic task
   ratingChat((b.last || {}).rating, b.player_rating);
   if (b.status === 'active') {
     renderBattleHud({from: prev});
@@ -2330,10 +2340,72 @@ document.getElementById('bt-start').addEventListener('click', async () => {
   if (!r.ok) { document.getElementById('battle-modal-msg').textContent = data.error || 'Could not start the battle.'; btn.disabled = false; return; }
   btn.disabled = false;
   battleState = data.battle;
+  setLegend(data.legendary);
   syncBattleView();
   chatMsg(`⚔️ ${data.battle.trainer} sent out ${data.battle.foe.name}! Solve puzzles to attack.`, 'sys');
+  if (data.battle.legendary_new && data.legendary) showLegendAppear(data.legendary);
   loadBattlePuzzle();
 });
+
+// ---- Legendary Challenge (legendary.py) ----
+// A legendary foe at battle start opens a 3-day checklist. The checklist, the parent's PIN and the
+// catch all live on the profile page; this page shows the banner and a one-line link.
+let legendQuest = null;
+const legendLink = () => `/player/${encodeURIComponent(activeProfile)}#legendary`;
+
+function legendLeft(q) {
+  const s = Math.max(0, Math.floor((Date.parse(q.expires_at) - Date.now()) / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} d ${h} h left` : h ? `${h} h ${m} min left` : `${m} min left`;
+}
+
+// Put a new quest state on the page. null means it ended (caught on the profile page, or it flew away).
+function setLegend(q) {
+  const was = legendQuest;
+  legendQuest = q || null;
+  if (was && !q) {
+    const m = was.pokemon;
+    queuePopup(`<img src="${m.image}" alt="" style="width:80px;height:80px;image-rendering:pixelated;opacity:.6">
+      <div><strong style="color:#ffb347">${bEsc(m.name)} is gone</strong></div>
+      <div style="color:#aaa;font-size:.85em;margin-top:4px">Caught, or the 3 days ran out. Nothing is lost.</div>`, '#ffb347', 5000);
+  }
+  renderLegendCard();
+}
+
+function renderLegendCard() {
+  const el = document.getElementById('legend-card'), q = legendQuest;
+  document.getElementById('tab-battle').classList.toggle('legend-live', !!q);
+  if (!q) { el.classList.remove('on'); el.innerHTML = ''; return; }
+  const m = q.pokemon;
+  el.innerHTML = `<img src="${m.image}" alt="">
+    <span class="lg-text"><strong style="color:#ffd700">⚡ Legendary Challenge: ${bEsc(m.name)}</strong> ·
+      ${q.ready ? 'all five done, ready to catch!' : `${q.done} of ${q.total} done · ${legendLeft(q)}`}</span>
+    <a href="${legendLink()}">${q.ready ? 'Throw the ball on your profile' : 'Open the checklist on your profile'} →</a>`;
+  el.classList.add('on');
+}
+
+async function refreshLegend() {
+  if (!activeProfile) { setLegend(null); return; }
+  try {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/legendary`).then(x => x.json());
+    const before = legendQuest && legendQuest.tasks.find(t => t.key === 'flawless');
+    const after = r.legendary && r.legendary.tasks.find(t => t.key === 'flawless');
+    setLegend(r.legendary);
+    if (before && after && before.status !== 'confirmed' && after.status === 'confirmed')
+      chatMsg('✅ Flawless win! That task is done for the Legendary Challenge.', 'ok');
+  } catch (e) { /* the link stays as it was */ }
+}
+
+// A wild legendary at the start of a battle: a banner pointing at the checklist on the profile page.
+function showLegendAppear(q) {
+  const m = q.pokemon;
+  queuePopup(`<div class="lg-appear"><img src="${m.animated}" alt="" onerror="this.onerror=null;this.src='${m.image}'"></div>
+    <div style="margin-top:6px"><strong style="color:#ffd700;font-size:1.25em">⚡ A wild ${bEsc(m.name)} appeared!</strong></div>
+    <div style="color:#ccc;font-size:.9em;margin-top:6px;max-width:300px">Finish the <b>Legendary Challenge</b> in 3 days to catch it. Your checklist is on your profile page.</div>
+    <div style="margin-top:10px"><a href="${legendLink()}" style="color:#ffd700;font-weight:bold">Open the checklist →</a></div>
+    <div style="color:#888;font-size:.75em;margin-top:8px">Or tap anywhere to start fighting</div>`, '#ffd700', 9000);
+  chatMsg(`⚡ A wild ${m.name} appeared! Your Legendary Challenge checklist is on your profile page.`, 'sys');
+}
 
 // Header widget: today's egg (waiting to hatch, or what hatched) and the egg streak.
 async function loadEggStatus() {

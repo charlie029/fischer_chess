@@ -1,0 +1,47 @@
+/* Poké Ball catch animation, shared by pages that need it (the profile page's Legendary Challenge).
+   Default styles are the END state, so with reduced motion (animations off) the kid just sees the
+   Pokémon and the text. Same look as the catch popup on the main page. */
+.anim-stage { position:relative; width:160px; height:130px; margin:0 auto 6px; }
+.anim-stage .poke-reveal { position:absolute; left:50%; top:50%; width:110px; height:110px; margin:-55px 0 0 -55px;
+  image-rendering:pixelated; animation:poke-pop .45s cubic-bezier(.3,1.6,.5,1) both; }
+.anim-stage.legendary .poke-reveal { filter:drop-shadow(0 0 14px #ffd700); }
+.anim-text { animation:text-in .4s ease-out both; }
+.pokeball { position:absolute; left:50%; top:50%; width:68px; height:68px; margin:-34px 0 0 -34px; border-radius:50%;
+  border:3px solid #111; background:linear-gradient(#e94560 0 45%, #111 45% 55%, #f4f4f4 55%); opacity:0;
+  animation:ball-seq 2.2s ease-in-out both; }
+.pokeball::after { content:''; position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-12px 0 0 -12px;
+  border-radius:50%; background:#f4f4f4; border:3px solid #111; animation:ball-click 2.2s both; }
+.flash { position:absolute; left:50%; top:50%; width:60px; height:60px; margin:-30px 0 0 -30px; border-radius:50%;
+  background:#fff; opacity:0; animation:flash .5s ease-out both; }
+.spark { position:absolute; left:50%; top:50%; width:10px; height:10px; margin:-5px; color:#ffd700; font-size:14px;
+  line-height:10px; opacity:0; animation:spark .7s ease-out both; }
+/* A miss: the ball shakes and bursts open. */
+.lg-miss .pokeball { animation:ball-miss 1.6s ease-in-out both; } .lg-miss .pokeball::after { animation:none; }
+@keyframes ball-seq {
+  0% { opacity:1; transform:translateY(-170px) rotate(0); }
+  20% { opacity:1; transform:translateY(0); }
+  25% { transform:translateY(-16px); }
+  30% { transform:translateY(0) rotate(0); }
+  38% { transform:rotate(-22deg); } 46% { transform:rotate(18deg); } 52% { transform:rotate(0); }
+  60% { transform:rotate(-16deg); } 66% { transform:rotate(12deg); } 72% { transform:rotate(0); }
+  78% { transform:rotate(-9deg); } 84% { opacity:1; transform:rotate(0) scale(1); }
+  92% { opacity:1; transform:scale(1.15); }
+  100% { opacity:0; transform:scale(.2); }
+}
+@keyframes ball-miss {
+  0% { opacity:1; transform:translateY(-170px) rotate(0); } 20% { opacity:1; transform:translateY(0); }
+  25% { transform:translateY(-16px); } 30% { transform:translateY(0) rotate(0); }
+  40% { transform:rotate(-24deg); } 50% { transform:rotate(20deg); } 58% { transform:rotate(-14deg); } 66% { transform:rotate(0); }
+  80% { opacity:1; transform:scale(1.1); } 100% { opacity:0; transform:scale(1.8); }
+}
+@keyframes ball-click { 0%, 84% { background:#f4f4f4; } 86%, 92% { background:#ffd700; box-shadow:0 0 12px #ffd700; } 100% { background:#f4f4f4; } }
+@keyframes poke-pop { from { opacity:0; transform:scale(0); } to { opacity:1; transform:scale(1); } }
+@keyframes text-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+/* 0% is invisible so the delayed "both" fill doesn't show a dot before the effect starts. */
+@keyframes flash { 0% { opacity:0; transform:scale(.2); } 1% { opacity:.95; transform:scale(.2); } 100% { opacity:0; transform:scale(3.5); } }
+@keyframes spark { 0% { opacity:0; transform:rotate(var(--a)) translateX(0) scale(.4); }
+                   1% { opacity:1; transform:rotate(var(--a)) translateX(0) scale(.4); }
+                   100% { opacity:0; transform:rotate(var(--a)) translateX(70px) scale(1.2); } }
+@media (prefers-reduced-motion: reduce) {
+  .anim-stage *, .anim-stage *::after, .anim-text { animation:none !important; }
+}

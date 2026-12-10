@@ -29,6 +29,7 @@ import lichess_puzzles
 import puzzle_filters
 import core_tactics
 import ratings
+import legendary as legendary_mod
 import partner as partner_mod
 from pokedex import NAMES, RARITY_POOLS, rarity_of, sprite
 
@@ -123,7 +124,11 @@ def start_battle(conn, user_id, rng=random, filters=None):
     me = partner_fighter(pm)
     # The trainer's Pokémon: same rarity as the partner, so a legendary doesn't auto-win.
     pool = sorted(RARITY_POOLS[me["rarity"]] - {pm["pokemon_id"], me["id"]}) or sorted(RARITY_POOLS["common"])
-    foe = _mon(rng.choice(pool), me["level"])
+    foe_id = rng.choice(pool)
+    if rarity_of(foe_id) != "legendary":
+        # A small chance that the foe is a legendary: that starts the Legendary Challenge (legendary.py).
+        foe_id = legendary_mod.roll_appearance(conn, user_id, {pm["pokemon_id"], me["id"]}, rng) or foe_id
+    foe = _mon(foe_id, me["level"])
     foe.update({"hp": FOE_HP + FOE_HP_PER_LEVEL * (me["level"] - 1),
                 "attack": FOE_ATTACK + (me["level"] - 1) // FOE_ATTACK_STEP})
     state = {
@@ -137,6 +142,8 @@ def start_battle(conn, user_id, rng=random, filters=None):
     cur = conn.execute("INSERT INTO battles (user_id, pokemon_id, state) VALUES (?, ?, ?)",
                        (user_id, pm["pokemon_id"], json.dumps(state)))
     state.update({"id": cur.lastrowid, "status": "active"})
+    quest = legendary_mod.maybe_start(conn, user_id, foe_id, cur.lastrowid)
+    state["legendary_new"] = quest is not None   # for the page's "a wild ... appeared" banner; not saved
     return with_rating(conn, user_id, state)
 
 
@@ -301,6 +308,8 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
         status = "won"
         st["drop"], st["drop_note"] = _roll_drop(conn, user_id, st, rng)
         st["log"].append(f"{st['trainer']}'s {foe['name']} fainted. You win!")
+        # No wrong move all battle (the trainer never hit back) is the Legendary Challenge's flawless win.
+        legendary_mod.on_battle_won(conn, user_id, flawless=me["cur_hp"] >= me["hp"])
     elif me["cur_hp"] <= 0:
         status = "lost"
         st["log"].append(f"{me['name']} fainted. Nothing is lost: try again any time!")

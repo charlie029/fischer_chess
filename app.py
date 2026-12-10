@@ -807,6 +807,7 @@ def _battle_user(username):
 def api_db_user_battle(username):
     import lichess_puzzles
     import puzzle_filters
+    import legendary
     from battle import active_battle, record, partner_fighter, with_rating
     from partner import get_partner
     uid = _battle_user(username)
@@ -817,6 +818,7 @@ def api_db_user_battle(username):
         pm = get_partner(conn, uid)
         import ratings
         out = {"battle": with_rating(conn, uid, active_battle(conn, uid)), "partner": pm,
+               "legendary": legendary.quest_state(conn, uid),
                "fighter": partner_fighter(pm) if pm else None,
                "record": record(conn, uid), "rating": ratings.summary(conn, uid),
                "puzzles_installed": lichess_puzzles.count(conn),
@@ -857,8 +859,10 @@ def api_db_user_battle_start(username):
             return jsonify({"error": "No battle puzzles are installed yet. A parent can run "
                                      "import_lichess_puzzles.py to add them."}), 400
         st = start_battle(conn, uid, filters=body.get("filters"))
+        import legendary
+        quest = legendary.quest_state(conn, uid)
         conn.commit()
-        return jsonify({"battle": st}), 201
+        return jsonify({"battle": st, "legendary": quest}), 201
     except BattleError as e:
         return jsonify({"error": str(e)}), 400
     finally:
@@ -1049,6 +1053,72 @@ def api_db_user_chesstempo_resolve(username, claim_id, action):
         return jsonify({"error": str(e)}), 400
     finally:
         conn.close()
+
+
+# --- Legendary Challenge (see legendary.py) ---
+# The player claims a task; a parent confirms it with the same PIN as the ChessTempo claims.
+
+def _legendary_call(username, fn, pin_required=False, status=200):
+    """Run fn(conn, user_id, body) for the legendary routes, with the shared error handling."""
+    import legendary
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    if pin_required:
+        denied = _check_parent_pin(body.get("pin"))
+        if denied:
+            return denied
+    conn = db.get_db()
+    try:
+        out = fn(conn, user["id"], body)
+        conn.commit()
+        return jsonify(out), status
+    except legendary.LegendaryError as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/legendary", methods=["GET"])
+def api_db_user_legendary(username):
+    import legendary
+    return _legendary_call(username, lambda c, uid, b: {"legendary": legendary.quest_state(c, uid),
+                                                        "approvals_enabled": bool(PARENT_PIN)})
+
+
+@app.route("/api/db/users/<username>/legendary/tasks/<task>/claim", methods=["POST"])
+def api_db_user_legendary_claim(username, task):
+    import legendary
+    return _legendary_call(username, lambda c, uid, b: {"legendary": legendary.claim_task(c, uid, task)})
+
+
+@app.route("/api/db/users/<username>/legendary/tasks/<task>/<action>", methods=["POST"])
+def api_db_user_legendary_resolve(username, task, action):
+    import legendary
+    if action not in ("confirm", "decline"):
+        return jsonify({"error": "Unknown action"}), 404
+    return _legendary_call(username, lambda c, uid, b: {"legendary": legendary.resolve_task(c, uid, task, action == "confirm")},
+                           pin_required=True)
+
+
+@app.route("/api/db/users/<username>/legendary/confirm-all", methods=["POST"])
+def api_db_user_legendary_confirm_all(username):
+    import legendary
+    return _legendary_call(username, lambda c, uid, b: {"legendary": legendary.confirm_all(c, uid)}, pin_required=True)
+
+
+@app.route("/api/db/users/<username>/legendary/throw", methods=["POST"])
+def api_db_user_legendary_throw(username):
+    import legendary
+    from badges import check_badges
+
+    def go(conn, uid, body):
+        result = legendary.throw_ball(conn, uid)
+        result["new_badges"] = check_badges(conn, uid) if result["caught"] else []
+        return result
+    return _legendary_call(username, go)
 
 
 @app.route("/api/db/users/<username>/badges", methods=["GET"])
