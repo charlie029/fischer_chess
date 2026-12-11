@@ -1,8 +1,7 @@
 """Legendary Challenge: catch a legendary Pokémon by a few days of effort.
 
 It starts at the beginning of a Puzzle Battle when the opponent is a legendary the player has not
-caught (a small chance each battle, see APPEAR_CHANCE; a legendary partner meets legendary foes
-anyway). The battle itself is a normal, winnable one. A checklist of five tasks starts with a
+caught (a small chance each battle, see APPEAR_CHANCE, the same for every partner). The battle itself is a normal, winnable one. A checklist of five tasks starts with a
 3-day clock:
 
   1. finish a chess.com rapid game            (claimed by the player, confirmed by a parent)
