@@ -122,12 +122,13 @@ def start_battle(conn, user_id, rng=random, filters=None):
     if filters.get("weak_spots") and not puzzle_filters.weak_spots(conn, user_id):
         raise BattleError("Not enough puzzles played yet to find your weak spots. Turn that filter off for now.")
     me = partner_fighter(pm)
-    # The trainer's Pokémon: same rarity as the partner, so a legendary doesn't auto-win.
-    pool = sorted(RARITY_POOLS[me["rarity"]] - {pm["pokemon_id"], me["id"]}) or sorted(RARITY_POOLS["common"])
+    # The trainer's Pokémon: same rarity as the partner, but never legendary (a legendary partner
+    # gets rare foes), so every partner faces a legendary at the same chance, rolled below.
+    tier = "rare" if me["rarity"] == "legendary" else me["rarity"]
+    pool = sorted(RARITY_POOLS[tier] - {pm["pokemon_id"], me["id"]}) or sorted(RARITY_POOLS["common"])
     foe_id = rng.choice(pool)
-    if rarity_of(foe_id) != "legendary":
-        # A small chance that the foe is a legendary: that starts the Legendary Challenge (legendary.py).
-        foe_id = legendary_mod.roll_appearance(conn, user_id, {pm["pokemon_id"], me["id"]}, rng) or foe_id
+    # A small chance that the foe is a legendary: that starts the Legendary Challenge (legendary.py).
+    foe_id = legendary_mod.roll_appearance(conn, user_id, {pm["pokemon_id"], me["id"]}, rng) or foe_id
     foe = _mon(foe_id, me["level"])
     foe.update({"hp": FOE_HP + FOE_HP_PER_LEVEL * (me["level"] - 1),
                 "attack": FOE_ATTACK + (me["level"] - 1) // FOE_ATTACK_STEP})

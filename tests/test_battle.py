@@ -172,6 +172,31 @@ class BattleTest(unittest.TestCase):
         me = self.start()["me"]
         self.assertEqual((me["hp"], me["attack"], me["rarity"]), (42, 14, "legendary"))
 
+    def start_with_roll(self, value):
+        st = battle.start_battle(self.conn, self.uid, rng=Rng(value))
+        self.conn.commit()
+        return st
+
+    def check_legendary_roll(self, partner_id, roll, expect_legendary):
+        self.pick(partner_id)
+        st = self.start_with_roll(roll)
+        self.assertEqual(st["foe"]["rarity"] == "legendary", expect_legendary)
+        self.assertEqual(st["legendary_new"], expect_legendary)
+        self.assertNotEqual(st["foe"]["id"], partner_id)
+
+    # The legendary foe chance is one roll, the same for every partner, legendary or not.
+    def test_failed_roll_gives_no_legendary_foe_to_a_common_partner(self):
+        self.check_legendary_roll(RATTATA, 0.99, False)
+
+    def test_failed_roll_gives_no_legendary_foe_to_a_legendary_partner(self):
+        self.check_legendary_roll(MEWTWO, 0.99, False)
+
+    def test_passed_roll_gives_a_legendary_foe_to_a_common_partner(self):
+        self.check_legendary_roll(RATTATA, 0.0, True)
+
+    def test_passed_roll_gives_a_legendary_foe_to_a_legendary_partner(self):
+        self.check_legendary_roll(MEWTWO, 0.0, True)
+
     def test_damage_by_solve_quality(self):
         self.pick()
         self.start()
