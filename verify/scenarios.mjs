@@ -83,6 +83,18 @@ scenario('smoke', 'sign in, pick a user, a puzzle loads with pieces on the board
   return { detail: `${s.total} puzzles, ${pieces} pieces drawn`, shots: [await shot(page, 'smoke')] };
 });
 
+scenario('random-start', 'the queue opens on a random new puzzle, not always the first one', async page => {
+  await page.addInitScript(() => { Math.random = () => 0.999; });
+  await signIn(page);
+  await pickUser(page, env.VERIFY_PUZZLE_USER);
+  await puzzleReady(page);
+  const s = await page.evaluate(() => ({ idx, fresh: puzzles.filter(p => p.status === 'active').length, total: puzzles.length }));
+  check(s.fresh > 1, `need at least 2 new puzzles to test this, have ${s.fresh}`);
+  check(s.idx === s.fresh - 1, `with Math.random() at 0.999 the start should be new puzzle ${s.fresh}, got ${s.idx + 1}`);
+  check(await page.locator('#counter-input').inputValue() === String(s.idx + 1), 'counter does not show the starting puzzle');
+  return { detail: `started on puzzle ${s.idx + 1} of ${s.total} (${s.fresh} new)`, shots: [await shot(page, 'random-start')] };
+});
+
 scenario('three-miss', '3 wrong moves: stays on the puzzle, saved, moved to the end; Next goes on', async page => {
   await signIn(page);
   await pickUser(page, env.VERIFY_PUZZLE_USER);
