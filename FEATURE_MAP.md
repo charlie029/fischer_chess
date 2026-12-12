@@ -26,6 +26,7 @@ read with Playwright's `page.evaluate()`:
 | Variable | Meaning |
 |---|---|
 | `puzzles`, `idx` | The queue and the slot on the board (`puzzles[idx]`). In a battle, `puzzles` holds just the one battle puzzle. |
+| Queue start | `loadUserPuzzles()` opens on a random new (`active`) puzzle, not the first, so the player does not remember the game. |
 | `game` | chess.js game for the board. `game.moves({verbose: true})` lists legal moves. |
 | `current` | The puzzle being played. `current.waiting` is true while the opponent's setup move plays. |
 | `attempts`, `solved` | Wrong tries on this puzzle, and whether it is solved. |

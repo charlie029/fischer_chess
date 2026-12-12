@@ -1244,7 +1244,13 @@ async function loadUserPuzzles() {
   const r = await fetch(`/api/db/users/${activeProfile}/puzzle-queue`);
   const data = await r.json();
   puzzles = data.map(mapPuzzle);
-  if (puzzles.length) { idx = 0; attempts = 0; loadPuzzle(); }
+  if (puzzles.length) {
+    // Start at a random new puzzle: the queue is in game order, so the first ones are from the most
+    // recent games and are easier to solve when the player remembers those games.
+    const fresh = puzzles.filter(p => p.status === 'active').length;
+    idx = fresh > 1 ? Math.floor(Math.random() * fresh) : 0;
+    attempts = 0; loadPuzzle();
+  }
   else { showFeedback('No puzzles in queue. Import games and run analysis.', 'info'); }
   // Load streaks (and any trade offers waiting for this player)
   Promise.all([
