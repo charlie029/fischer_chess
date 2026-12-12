@@ -1,8 +1,9 @@
-# Runs on every push and pull request. A red check means: don't deploy this commit.
+# Runs on every pull request and on pushes to main (the merge commit that gets deployed). A red check means: don't deploy this commit.
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
