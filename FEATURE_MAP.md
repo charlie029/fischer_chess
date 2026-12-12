@@ -16,7 +16,7 @@ feature, update this file in the same commit.**
 | Tabs | `#tab-puzzles`, `#tab-battle` | `setTab()`. The `.puzzles-only` controls hide on the Battle tab. |
 
 Players in the local `fischer.db`: **bobby** (105 queued puzzles, no partner) and **alex**
-(7 puzzles, partner Pidgeotto). The public server has Lin, bobhill67 and ak47.
+(no queued puzzles: 10 solved, 4 bookmarked, 11 battle puzzles; partner Pidgeotto). The public server has Lin, bobhill67 and ak47.
 
 ## Page state an agent can read
 
