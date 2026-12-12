@@ -79,7 +79,7 @@ class StartTest(Base):
     def test_first_open_stamps_seattle_and_makes_olympic_current(self):
         s = self.start()
         self.assertEqual([x["status"] for x in s["stops"]], ["completed", "current", "locked"])
-        self.assertEqual((s["current"], s["points"], s["cost"], s["arrived"]), ("olympic", 0, 10, False))
+        self.assertEqual((s["current"], s["points"], s["cost"], s["arrived"]), ("olympic", 0, 20, False))
         self.assertEqual(s["stamps"], 1)
 
     def test_opening_again_changes_nothing(self):
@@ -150,9 +150,9 @@ class PointsTest(Base):
 
     def test_a_player_with_no_personal_puzzles_can_still_travel_by_battles(self):
         self.start()
-        for _ in range(4):
+        for _ in range(7):
             self.battle("won")
-        self.assertTrue(self.state()["arrived"])       # 12 points >= 10
+        self.assertTrue(self.state()["arrived"])       # 21 points >= 20
 
     def test_players_are_independent(self):
         self.start()
@@ -165,7 +165,7 @@ class PointsTest(Base):
 class RewardTest(Base):
     def finish_olympic(self):
         self.start()
-        self.solve(10)
+        self.solve(20)
         return self.state()
 
     def test_reaching_the_cost_completes_the_stop_with_a_stamp_and_a_forest_catch(self):
@@ -196,7 +196,7 @@ class RewardTest(Base):
         self.start()
         self.solve(30)
         s = self.state()
-        self.assertEqual((s["points"], s["cost"]), (10, 10))
+        self.assertEqual((s["points"], s["cost"]), (20, 20))
 
 
 class TravelTest(Base):
@@ -207,23 +207,23 @@ class TravelTest(Base):
 
     def test_travel_opens_the_next_stop_and_only_new_training_counts(self):
         self.start()
-        self.solve(10)
+        self.solve(20)
         self.state()
         self.solve(7, at=T1)                   # earned after arriving, before travelling: does not carry over
         s = tour.travel(self.conn, self.uid, T2)
         self.conn.commit()
-        self.assertEqual((s["current"], s["points"], s["cost"], s["arrived"]), ("vancouver", 0, 12, False))
+        self.assertEqual((s["current"], s["points"], s["cost"], s["arrived"]), ("vancouver", 0, 24, False))
         self.assertEqual([x["status"] for x in s["stops"]], ["completed", "completed", "current"])
         self.solve(2, at=T2)
         self.assertEqual(self.state(now="2026-12-12 13:05:00")["points"], 2)
 
     def test_the_last_stop_gives_food_once_and_finishes_the_tour(self):
         self.start()
-        self.solve(10)
+        self.solve(20)
         self.state()
         tour.travel(self.conn, self.uid, T2)
         self.conn.commit()
-        for _ in range(4):
+        for _ in range(8):
             self.battle("won", at=T2)
         for _ in range(3):
             s = self.state(now="2026-12-12 14:00:00")
@@ -236,7 +236,7 @@ class TravelTest(Base):
 
     def test_a_visited_stop_keeps_its_stamp_and_reward_details(self):
         self.start()
-        self.solve(10)
+        self.solve(20)
         self.state()
         s = tour.travel(self.conn, self.uid, T2)
         olympic = s["stops"][1]

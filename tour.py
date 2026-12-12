@@ -34,12 +34,12 @@ ITINERARY = [
      "lat": 47.6062, "lon": -122.3321, "cost": 0, "reward": {"type": "stamp"},
      "fact": "Seattle sits between Puget Sound and Lake Washington, with mountains on both horizons."},
     {"key": "olympic", "name": "Olympic National Park", "place": "Washington, USA", "region": "pnw",
-     "lat": 47.9690, "lon": -123.4980, "cost": 10, "habitat": "forest",
+     "lat": 47.9690, "lon": -123.4980, "cost": 20, "habitat": "forest",
      "reward": {"type": "catch", "pool": [43, 10, 16, 1], "label": "A forest Pokémon"},
      "fact": "Olympic National Park holds glaciers, a rugged Pacific coastline and one of the few "
              "temperate rain forests in the world."},
     {"key": "vancouver", "name": "Vancouver", "place": "British Columbia, Canada", "region": "pnw",
-     "lat": 49.2827, "lon": -123.1207, "cost": 12,
+     "lat": 49.2827, "lon": -123.1207, "cost": 24,
      "reward": {"type": "food", "tactic": "fork", "size": "medium"},
      "fact": "Vancouver is a harbor city where the Pacific, the mountains and a huge city park "
              "all meet."},

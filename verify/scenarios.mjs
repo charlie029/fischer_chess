@@ -664,7 +664,7 @@ c.commit()
 `;
 const PLANT_SOLVES = PY_HEAD + `
 import random
-for i in range(10):
+for i in range(20):
     cur = c.execute("INSERT INTO puzzles (user_id, fen, best_move_uci, status) VALUES (?, ?, 'e2e4', 'solved_first_try')", (uid, "tour-%s-%d" % (random.random(), i)))
     c.execute("INSERT INTO puzzle_attempts (user_id, puzzle_id, attempt_no, think_ms, correct, hinted) VALUES (?, ?, 1, 1000, 1, 0)", (uid, cur.lastrowid))
 c.commit()
@@ -687,7 +687,7 @@ scenario('world-tour', 'World Tour: map with real places, travel meter, locked p
   await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]').length === 3, null, { timeout: 10000 })
     .catch(() => { throw new Fail('the map did not show its three destinations'); });
   let panel = await page.locator('#tour-panel').innerText();
-  check(/Olympic National Park/.test(panel) && /0 \/ 10/.test(panel), `the panel says "${panel.slice(0, 120)}"`);
+  check(/Olympic National Park/.test(panel) && /0 \/ 20/.test(panel), `the panel says "${panel.slice(0, 120)}"`);
   check(/New puzzle solved from your games: \+1/.test(panel) && /Puzzle Battle won: \+3/.test(panel), 'the panel should explain how points are earned');
   const land = await page.evaluate(() => document.querySelectorAll('#tour-map path').length);
   check(land >= 3, 'the land should be drawn');
@@ -724,7 +724,7 @@ scenario('world-tour', 'World Tour: map with real places, travel meter, locked p
   await page.waitForSelector('#tour-modal-go', { timeout: 5000 }).catch(() => { /* already seen this session */ });
   if (await page.locator('#tour-modal-go').count()) await page.click('#tour-modal-go');
   else await page.click('#tour-go');
-  await page.waitForFunction(() => /Vancouver/.test(document.querySelector('.p-name').innerText) && /0 \/ 12/.test(document.getElementById('tour-panel').innerText), null, { timeout: 8000 })
+  await page.waitForFunction(() => /Vancouver/.test(document.querySelector('.p-name').innerText) && /0 \/ 24/.test(document.getElementById('tour-panel').innerText), null, { timeout: 8000 })
     .catch(() => { throw new Fail('travel did not move to Vancouver with an empty meter'); });
   check(/2\/3/.test(await page.locator('#tour-stamp-count').innerText()), 'the passport count should be 2/3');
   shots.push(await shot(page, 'tour-travelled'));
