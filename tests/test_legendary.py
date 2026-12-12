@@ -110,7 +110,7 @@ class LegendaryTest(Base):
             self.assertNotEqual(legendary.roll_appearance(self.conn, self.uid, {MEWTWO}, rng=Rng(0.0)) , ZAPDOS)
             self.assertNotEqual(legendary.roll_appearance(self.conn, self.uid, {MEWTWO}, rng=Rng(0.0)), MEWTWO)
         self.quest(foe=ARTICUNO)
-        self.assertIsNone(legendary.roll_appearance(self.conn, self.uid, rng=Rng(0.0)))
+        self.assertIsNone(legendary.roll_appearance(self.conn, self.uid, rng=Rng(0.0), now=T0))
 
     def test_nothing_to_roll_when_every_legendary_is_caught(self):
         for p in (144, 145, 146, 150, 151):
