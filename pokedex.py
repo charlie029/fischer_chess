@@ -239,18 +239,18 @@ def get_pokedex(conn, user_id):
 # --- Daily egg -------------------------------------------------------------------------
 # One egg per local day. It hatches on the first puzzle solved that day. Consecutive days
 # build an egg streak: longer streaks give better odds, and every 7th day is a guaranteed
-# rare-or-legendary.
+# rare. Eggs never hatch legendaries.
 
 EGG_GUARANTEE_EVERY = 7
 
 
 def egg_odds(streak):
     if streak % EGG_GUARANTEE_EVERY == 0:
-        return (0, 0, 85, 15)
+        return (0, 0, 100, 0)
     if streak >= EGG_GUARANTEE_EVERY:
-        return (40, 38, 18, 4)
+        return (40, 40, 20, 0)
     if streak >= 3:
-        return (50, 35, 13, 2)
+        return (50, 35, 15, 0)
     return (70, 25, 5, 0)
 
 

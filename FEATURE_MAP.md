@@ -94,7 +94,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Rule | File and name |
 |---|---|
 | Catch odds per solve, retry halving, Kotov boost | `pokedex.py`: `SOLVE_ODDS`, `RETRY_FACTOR`, `KOTOV_BOOST` |
-| Daily egg odds | `pokedex.py`: `egg_odds()` |
+| Daily egg odds (never legendary; day 7 is a guaranteed rare) | `pokedex.py`: `egg_odds()` |
 | Partner and foe HP/attack, damage, food drops | `battle.py`: `BASE`, `FOE_*`, `DROP_*`, `on_attempt()` |
 | Battle puzzle difficulty | `ratings.py`: `TARGET_OFFSET`, `START_RATING`/`START_RD`; clamped by `lichess_puzzles.pick_puzzle()` (`MIN/MAX_RATING`) and the `puzzle_filters.ELO_FLOOR` |
 | Lowest Elo floor | `puzzle_filters.py`: `ELO_FLOOR`. Also hardcoded in `index.html` (`#bt-f-min` `min=`, `renderFilters()` fallback) |
