@@ -653,6 +653,89 @@ scenario('legendary-flow', 'Legendary Challenge: banner + link on the main page,
 
 // --- runner -----------------------------------------------------------------------------------
 
+// --- World Tour ------------------------------------------------------------------------------
+// Progress is derived from real training rows, so this plants solved puzzles in the throwaway
+// database (never the real one), then drives the map: markers, panel, locked preview, arrival
+// modal with the one-time reward, travel, passport.
+const RESET_TOUR = PY_HEAD + `
+c.execute("DELETE FROM tour_progress WHERE user_id = ?", (uid,))
+c.execute("DELETE FROM tour_stamps WHERE user_id = ?", (uid,))
+c.commit()
+`;
+const PLANT_SOLVES = PY_HEAD + `
+import random
+for i in range(10):
+    cur = c.execute("INSERT INTO puzzles (user_id, fen, best_move_uci, status) VALUES (?, ?, 'e2e4', 'solved_first_try')", (uid, "tour-%s-%d" % (random.random(), i)))
+    c.execute("INSERT INTO puzzle_attempts (user_id, puzzle_id, attempt_no, think_ms, correct, hinted) VALUES (?, ?, 1, 1000, 1, 0)", (uid, cur.lastrowid))
+c.commit()
+`;
+const COUNT_TOUR = PY_HEAD + `
+print(c.execute("SELECT COUNT(*) FROM tour_stamps WHERE user_id = ?", (uid,)).fetchone()[0],
+      c.execute("SELECT COUNT(*) FROM pokedex_catches WHERE user_id = ? AND puzzle_id IS NULL AND pokemon_id IN (43, 10, 16, 1)", (uid,)).fetchone()[0])
+`;
+
+scenario('world-tour', 'World Tour: map with real places, travel meter, locked preview, arrival reward once, travel, passport', async page => {
+  py(RESET_TOUR);
+  const user = env.VERIFY_BATTLE_USER;
+  await signIn(page);
+  await pickUser(page, user);
+  check((await page.getAttribute('#user-tour-link', 'href')) === `/tour/${user}`, 'the main page should link to the World Tour');
+  const shots = [];
+  await page.waitForTimeout(800);       // the main page opens the tour (Seattle stamped, Olympic active)
+
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]').length === 3, null, { timeout: 10000 })
+    .catch(() => { throw new Fail('the map did not show its three destinations'); });
+  let panel = await page.locator('#tour-panel').innerText();
+  check(/Olympic National Park/.test(panel) && /0 \/ 10/.test(panel), `the panel says "${panel.slice(0, 120)}"`);
+  check(/New puzzle solved from your games: \+1/.test(panel) && /Puzzle Battle won: \+3/.test(panel), 'the panel should explain how points are earned');
+  const land = await page.evaluate(() => document.querySelectorAll('#tour-map path').length);
+  check(land >= 3, 'the land should be drawn');
+  shots.push(await shot(page, 'tour-map'));
+
+  // A locked stop can be previewed but not entered.
+  await page.locator('#tour-map [data-key="vancouver"]').click();
+  await page.waitForFunction(() => /Locked/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
+  check(/Vancouver/.test(await page.locator('#tour-panel').innerText()), 'the preview should name Vancouver');
+  check(await page.locator('#tour-go').count() === 0, 'a locked stop must not offer travel');
+  shots.push(await shot(page, 'tour-locked'));
+
+  // The zoom buttons and the "current" button work.
+  const vb0 = await page.getAttribute('#tour-map', 'viewBox');
+  await page.click('#tour-zin');
+  check((await page.getAttribute('#tour-map', 'viewBox')) !== vb0, 'zoom in should change the view');
+  await page.click('#tour-home');
+  check(/Olympic National Park/.test(await page.locator('#tour-panel').innerText()), '"Current" should return to Olympic');
+
+  // Enough training: arrival, one stamp, one forest Pokémon, however often the page is opened.
+  py(PLANT_SOLVES);
+  await page.reload();
+  await page.waitForSelector('#tour-modal:not([hidden]) #tour-modal-go', { timeout: 10000 })
+    .catch(() => { throw new Fail('arriving did not open the reward screen'); });
+  check(/Olympic National Park stamp/.test(await page.locator('#tour-modal-box').innerText()), 'the reward screen should name the stamp');
+  await page.waitForFunction(() => { const i = document.querySelector('#tour-modal-box .m-prize img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 8000 })
+    .catch(() => { throw new Fail('the reward Pokémon picture did not load'); });
+  await page.waitForTimeout(800);       // let the pop-in animation finish
+  shots.push(await shot(page, 'tour-arrived'));
+  await page.reload(); await page.reload();
+  check(py(COUNT_TOUR) === '2 1', `stamps/catches after reloads should be "2 1", got "${py(COUNT_TOUR)}"`);
+
+  // Travel on: the meter starts again for the next stop.
+  await page.waitForSelector('#tour-modal-go', { timeout: 5000 }).catch(() => { /* already seen this session */ });
+  if (await page.locator('#tour-modal-go').count()) await page.click('#tour-modal-go');
+  else await page.click('#tour-go');
+  await page.waitForFunction(() => /Vancouver/.test(document.querySelector('.p-name').innerText) && /0 \/ 12/.test(document.getElementById('tour-panel').innerText), null, { timeout: 8000 })
+    .catch(() => { throw new Fail('travel did not move to Vancouver with an empty meter'); });
+  check(/2\/3/.test(await page.locator('#tour-stamp-count').innerText()), 'the passport count should be 2/3');
+  shots.push(await shot(page, 'tour-travelled'));
+
+  await page.click('#tour-passport-btn');
+  await page.waitForSelector('#tour-modal:not([hidden]) .pp-grid');
+  check(await page.locator('.pp-page:not(.lock)').count() === 2 && await page.locator('.pp-page.lock').count() === 1, 'the passport should show two stamps and one locked page');
+  shots.push(await shot(page, 'tour-passport'));
+  return { detail: 'map, locked preview, arrival reward once, travel and passport all work', shots };
+});
+
 if (process.argv.includes('--list')) {
   for (const [name, s] of Object.entries(scenarios)) console.log(`${name.padEnd(18)} ${s.desc}`);
   process.exit(0);

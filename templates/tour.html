@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Tour — Fischer Chess</title>
+<link rel="stylesheet" href="/static/tour.css">
+</head>
+<body>
+<header id="tour-top">
+  <a href="/" id="tour-back">← Back to training</a>
+  <b>🗺️ World Tour</b>
+  <span class="grow"></span>
+  <span class="chip" id="tour-user">👤 {{ username }}</span>
+  <button id="tour-passport-btn" class="chip">🛂 Passport <span id="tour-stamp-count"></span></button>
+</header>
+<main id="tour-main">
+  <section id="tour-map-wrap" aria-label="World map">
+    <svg id="tour-map" role="img" aria-label="Map of your journey"></svg>
+    <div id="tour-ctl">
+      <button id="tour-zin" aria-label="Zoom in">+</button>
+      <button id="tour-zout" aria-label="Zoom out">−</button>
+      <button id="tour-home" aria-label="Back to the current destination">⌖ Current</button>
+    </div>
+    <div id="tour-legend"><span>✅ Visited</span><span>📍 Current</span><span>🔒 Locked</span></div>
+    <div id="tour-credit"></div>
+    <div id="tour-loading">Loading the map…</div>
+  </section>
+  <aside id="tour-panel" aria-live="polite"></aside>
+</main>
+<div id="tour-modal" role="dialog" aria-modal="true" hidden><div id="tour-modal-box"></div></div>
+<script>window.TOUR_USER = {{ username|tojson }};</script>
+<script src="/static/tour.js"></script>
+</body>
+</html>

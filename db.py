@@ -312,6 +312,24 @@ def init_db():
         FOREIGN KEY (quest_id) REFERENCES legendary_quests(id)
     )""")
 
+    # World Tour (see tour.py): where each player is on the journey, and the stamps they earned.
+    # tour_stamps' primary key is what makes a stop's reward happen exactly once.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_progress (
+        user_id INTEGER PRIMARY KEY,
+        stop_index INTEGER NOT NULL,
+        activated_at TEXT NOT NULL,               -- only training from this moment counts
+        completed_at TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_stamps (
+        user_id INTEGER NOT NULL,
+        stop_key TEXT NOT NULL,
+        earned_at TEXT NOT NULL,
+        reward TEXT,
+        PRIMARY KEY (user_id, stop_key),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+
     # Migration: add lichess_username to users table
     user_cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
     if "lichess_username" not in user_cols:
@@ -403,7 +421,7 @@ def delete_user(username):
                      (user["id"], user["id"]))
         conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
         for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food",
-                  "player_ratings", "rating_history"):
+                  "player_ratings", "rating_history", "tour_progress", "tour_stamps"):
             conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))

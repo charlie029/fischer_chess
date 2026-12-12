@@ -89,6 +89,26 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 |---|---|---|
 | Player profile: Pokédex, badges, trades | `/player/<username>` (`#user-profile-link`) | `player.html` |
 | Loss analysis | `/analysis/<username>` | `analysis.html` |
+| World Tour: illustrated map, travel meter, passport (`#user-tour-link` on the main page) | `/tour/<username>` | `tour.html`, `static/tour.js`, `static/tour.css` |
+
+### World Tour (`tour.py`)
+
+A linear journey of real places (`tour.ITINERARY`: Seattle, Olympic National Park, Vancouver). It adds no new
+training: progress is derived from rows puzzles and battles already write.
+
+| What | How | Code |
+|---|---|---|
+| Travel points | +1 per personal-game puzzle solved with no hint (once per puzzle, retries after a wrong move are fine), +3 per Puzzle Battle won. Only training at or after the stop became active counts. Lichess battle puzzles earn through the battle win | `tour.points_since()` |
+| Start | First time the tour is opened (the main page does it silently at sign-in): Seattle is stamped and Olympic becomes active | `tour.ensure_started()` |
+| Arrival | Points reach the stop's cost: the stamp and the one-time reward (a forest catch, or partner food) are granted exactly once, because the stamp's primary key is the guard | `tour._complete_if_due()`, tables `tour_progress` / `tour_stamps` |
+| Travel | `#tour-go` / `#tour-modal-go`: opens the next stop, meter back to 0 | `tour.travel()`, `POST /api/db/users/<name>/tour/travel` |
+| State | Opening it starts the tour and completes a stop that is due | `tour.state()`, `GET /api/db/users/<name>/tour` |
+| Map | Real geography (Natural Earth land, Web Mercator) drawn as one SVG: drag, wheel and pinch zoom, `#tour-home` returns to the current stop, tap a marker for its panel. Pokédex sprites decorate habitats | `static/tour.js`, region data `static/tour/<region>.json` built by `scripts/make_tour_region.py` |
+| Toast | On the main page, `tourCheck()` after a solve or a battle win shows "+N travel point" or "You arrived" | `templates/index.html` |
+| Passport | `#tour-passport-btn`: stamps and the locked pages | `passportModal()` |
+
+To add a destination, add it to `ITINERARY` (name, lat, lon, cost, reward). A new region needs an entry in
+`scripts/make_tour_region.py` and its `static/tour/<region>.json`. Tests: `tests/test_tour.py`; browser scenario `world-tour`.
 
 ## Where the game numbers live
 

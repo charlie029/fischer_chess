@@ -1121,6 +1121,44 @@ def api_db_user_legendary_throw(username):
     return _legendary_call(username, go)
 
 
+# --- World Tour (see tour.py) ---
+
+@app.route("/tour/<username>")
+def tour_page(username):
+    if not db.get_user(username):
+        return "User not found", 404
+    return render_template("tour.html", username=username)
+
+
+def _tour_call(username, fn):
+    import tour
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    conn = db.get_db()
+    try:
+        out = fn(conn, user["id"])
+        conn.commit()
+        return jsonify(out)
+    except tour.TourError as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+@app.route("/api/db/users/<username>/tour", methods=["GET"])
+def api_db_user_tour(username):
+    import tour
+    return _tour_call(username, tour.state)
+
+
+@app.route("/api/db/users/<username>/tour/travel", methods=["POST"])
+def api_db_user_tour_travel(username):
+    import tour
+    return _tour_call(username, tour.travel)
+
+
 @app.route("/api/db/users/<username>/badges", methods=["GET"])
 def api_db_user_badges(username):
     user = db.get_user(username)

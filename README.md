@@ -31,6 +31,8 @@ to change and release the app, see [AGENTS.md](AGENTS.md).
 - Catch Pokémon when you solve puzzles, hatch a daily egg, trade cards with other players.
 - Badges, a Pokédex with detail pop-ups, and Legendary Challenges (a short list of real-world tasks
   that a parent confirms with a PIN).
+- A World Tour: training moves you along an illustrated map of real places (Seattle, Olympic National Park,
+  Vancouver) and earns passport stamps and rewards.
 - ChessTempo "long think" claims, also confirmed by the parent PIN.
 
 ## Setup
