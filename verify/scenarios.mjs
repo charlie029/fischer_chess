@@ -658,20 +658,17 @@ scenario('legendary-flow', 'Legendary Challenge: banner + link on the main page,
 // throwaway database (never the real one), then drives the world map: markers, hidden masters,
 // accepting a request, the reward screen paying once, the seal, the passport and the credits.
 const RESET_TOUR = PY_HEAD + `
-for t in ("tour_player", "tour_requests", "tour_stamps"):
+for t in ("tour_player", "tour_requests", "tour_stamps", "tour_homework"):
     c.execute("DELETE FROM %s WHERE user_id = ?" % t, (uid,))
 c.commit()
 `;
-const PLANT_SOLVES = PY_HEAD + `
+const PLANT_LICHESS = PY_HEAD + `
 import random
-for i in range(20):
-    cur = c.execute("INSERT INTO puzzles (user_id, fen, best_move_uci, status) VALUES (?, ?, 'e2e4', 'solved_first_try')", (uid, "tour-%s-%d" % (random.random(), i)))
+for i in range(3):
+    lid = "tour%s" % random.random()
+    c.execute("INSERT INTO lichess_puzzles (id, fen, moves, rating, popularity, themes, openings) VALUES (?, ?, 'e2e4 e7e5', 2000, 90, 'master masterVsMaster middlegame', '')", (lid, "tour-fen-" + lid))
+    cur = c.execute("INSERT INTO puzzles (user_id, fen, best_move_uci, lichess_id, status) VALUES (?, ?, 'e2e4', ?, 'battle')", (uid, "tour-%s" % lid, lid))
     c.execute("INSERT INTO puzzle_attempts (user_id, puzzle_id, attempt_no, think_ms, correct, hinted) VALUES (?, ?, 1, 1000, 1, 0)", (uid, cur.lastrowid))
-c.commit()
-`;
-const PLANT_BATTLES = PY_HEAD + `
-for i in range(2):
-    c.execute("INSERT INTO battles (user_id, pokemon_id, status, state, ended_at) VALUES (?, 25, 'won', '{}', datetime('now'))", (uid,))
 c.commit()
 `;
 const COUNT_TOUR = PY_HEAD + `
@@ -692,19 +689,37 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   const shots = [];
 
   await page.goto(`${BASE}/tour/${user}`);
-  await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]').length === 20, null, { timeout: 10000 })
-    .catch(() => { throw new Fail('the map did not show its twenty masters'); });
-  check(await page.locator('#tour-map [data-key] image').count() === 15, 'fifteen masters should show a portrait, the five hidden ones a question mark');
+  await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]').length === 38, null, { timeout: 10000 })
+    .catch(() => { throw new Fail('the map did not show its 38 stops'); });
+  check(await page.locator('#tour-map [data-key] image').count() === 33, 'the 33 open stops should show a portrait, the five hidden ones a question mark');
   let panel = await page.locator('#tour-panel').innerText();
-  check(/Your tour/.test(panel) && /0 of 20 seals/.test(panel), `the panel says "${panel.slice(0, 120)}"`);
+  check(/Your tour/.test(panel) && /0 of 38 seals/.test(panel), `the panel says "${panel.slice(0, 120)}"`);
   shots.push(await shot(page, 'tour-world'));
 
   // A master: tap the marker, see the requests, accept one.
   await page.locator('#tour-map [data-key="fischer"]').click();
   await page.waitForFunction(() => /Bobby Fischer/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
   panel = await page.locator('#tour-panel').innerText();
-  check(/Solve 5 puzzles/.test(panel) && /Win 2 Puzzle Battles/.test(panel), `Fischer's requests are missing: "${panel.slice(0, 200)}"`);
+  check(/Solve 3 puzzles rated 1900\+/.test(panel) && /master vs master games/.test(panel), `Fischer's requests are missing: "${panel.slice(0, 200)}"`);
+  check(/Did you know/.test(panel) && /Solve 3 puzzles rated 1900\+/.test(panel), `Fischer's story or fun fact is missing: \"${panel.slice(0, 300)}\"`);
   shots.push(await shot(page, 'tour-master'));
+
+  // A place of interest is a stop like any master.
+  await page.locator('#tour-map [data-key="giza"]').click();
+  await page.waitForFunction(() => /Great Pyramid of Giza/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
+  panel = await page.locator('#tour-panel').innerText();
+  check(/Wonder of the world/.test(panel) && /Did you know/.test(panel), `the Great Pyramid should show its story: \"${panel.slice(0, 200)}\"`);
+  shots.push(await shot(page, 'tour-place'));
+
+  // The partner Pokémon is on the map and hops to the stop that was just picked.
+  check(await page.locator('#tour-map .t-partner image').count() === 1, 'the partner Pokémon should stand on the map');
+  await page.waitForFunction(() => !document.querySelector('#tour-map .pp-body.moving'), null, { timeout: 8000 })
+    .catch(() => { throw new Fail('the partner never stopped hopping'); });
+  const where = await page.evaluate(() => [document.querySelector('#tour-map .t-partner').getAttribute('transform'),
+                                           document.querySelector('#tour-map [data-key="giza"]').getAttribute('transform')]);
+  check(where[0] === where[1], `the partner should stand at the Great Pyramid, got ${where[0]} vs ${where[1]}`);
+  shots.push(await shot(page, 'tour-partner'));
+  await page.locator('#tour-map [data-key="fischer"]').click();
 
   // A hidden master shows only a hint.
   await page.locator('#tour-map [data-key="secret15"]').click();
@@ -716,15 +731,15 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   // Accept; the progress starts at zero.
   await page.locator('#tour-map [data-key="fischer"]').click();
   await page.click('[data-accept="fischer:0"]');
-  await page.waitForFunction(() => /0 \/ 5/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 })
-    .catch(() => { throw new Fail('accepting did not start the request at 0 / 5'); });
+  await page.waitForFunction(() => /0 \/ 3/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('accepting did not start the request at 0 / 3'); });
   const vb0 = await page.getAttribute('#tour-map', 'viewBox');
   await page.click('#tour-zin');
   check((await page.getAttribute('#tour-map', 'viewBox')) !== vb0, 'zoom in should change the view');
   await page.click('#tour-home');
 
   // Enough training: the reward screen, one bag of food, however often the page is opened.
-  py(PLANT_SOLVES);
+  py(PLANT_LICHESS);
   await page.reload();
   await page.waitForSelector('#tour-modal:not([hidden]) #tour-modal-close', { timeout: 10000 })
     .catch(() => { throw new Fail('finishing a request did not open the reward screen'); });
@@ -734,13 +749,13 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   await page.click('#tour-modal-close');
   await page.reload(); await page.reload();
   check(await page.locator('#tour-modal:not([hidden])').count() === 0, 'the reward screen should show only once');
-  check(gained() === '0 1 0', `stamps/food/catches gained after reloads should be "0 1 0", got "${gained()}"`);
+  check(gained() === '0 0 0', `stamps/food/catches gained after reloads should be (the first request pays nothing) "0 1 0", got "${gained()}"`);
 
   // The second request finishes the master: a themed Pokémon and the seal.
   await page.locator('#tour-map [data-key="fischer"]').click();
   await page.click('[data-accept="fischer:1"]');
-  await page.waitForFunction(() => /0 \/ 2/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
-  py(PLANT_BATTLES);
+  await page.waitForFunction(() => /0 \/ 3/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
+  py(PLANT_LICHESS);
   await page.reload();
   await page.waitForSelector('#tour-modal:not([hidden]) .stamp', { timeout: 10000 })
     .catch(() => { throw new Fail('earning the seal did not show it'); });
@@ -751,20 +766,58 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   shots.push(await shot(page, 'tour-seal'));
   await page.click('#tour-modal-close');
   await page.reload();
-  check(gained() === '1 1 1', `stamps/food/catches gained should be "1 1 1", got "${gained()}"`);
-  check(/1\/20/.test(await page.locator('#tour-stamp-count').innerText()), 'the passport count should be 1/20');
+  check(gained() === '1 0 1', `stamps/food/catches gained should be "1 1 1", got "${gained()}"`);
+  check(/1\/38/.test(await page.locator('#tour-stamp-count').innerText()), 'the passport count should be 1/38');
 
   await page.click('#tour-passport-btn');
   await page.waitForSelector('#tour-modal:not([hidden]) .pp-grid');
-  check(await page.locator('.pp-page:not(.lock)').count() === 1 && await page.locator('.pp-page.lock').count() === 19, 'the passport should show one seal and nineteen empty pages');
+  check(await page.locator('.pp-page:not(.lock)').count() === 1 && await page.locator('.pp-page.lock').count() === 37, 'the passport should show one seal and 37 empty pages');
   shots.push(await shot(page, 'tour-passport'));
   await page.click('#tour-modal-close');
 
   await page.click('#tour-credits-btn');
   await page.waitForSelector('#tour-modal:not([hidden]) .cr-list a');
-  check(await page.locator('.cr-list a').count() === 20 && /Wikimedia/.test(await page.locator('#tour-modal-box').innerText()), 'the credits should list all twenty photos');
+  check(await page.locator('.cr-list a').count() === 38 && /Wikimedia/.test(await page.locator('#tour-modal-box').innerText()), 'the credits should list all 38 photos');
   shots.push(await shot(page, 'tour-credits'));
   return { detail: 'world map, hidden masters, request, reward once, seal, passport and credits all work', shots };
+});
+
+scenario('tour-homework', 'World Tour: a homework request is reported by the player and counts only after a parent confirms with the PIN', async page => {
+  py(RESET_TOUR);
+  const user = env.VERIFY_BATTLE_USER;
+  await signIn(page);
+  await pickUser(page, user);
+  const shots = [];
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('#tour-map [data-key="einstein"]', { timeout: 10000 });
+  for (let i = 0; i < 4; i++) await page.click('#tour-zin');     // Europe is crowded at world zoom: spread the markers
+  await page.locator('#tour-map [data-key="einstein"]').click();
+  await page.waitForFunction(() => /Albert Einstein/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
+  check(/Finish this week's math homework/.test(await page.locator('#tour-panel').innerText()), 'Einstein should ask for math homework');
+  await page.click('[data-accept="einstein:1"]');
+  await page.waitForSelector('[data-hw="einstein:1"]', { timeout: 5000 }).catch(() => { throw new Fail('an accepted homework request should offer the "I did my homework" button'); });
+  await page.click('[data-hw="einstein:1"]');
+  await page.waitForSelector('#hw-pin', { timeout: 5000 }).catch(() => { throw new Fail('reporting homework should show the parent box'); });
+  let panel = await page.locator('#tour-panel').innerText();
+  check(/Waiting for a parent/.test(panel) && /0 \/ 1/.test(panel) && await page.locator('[data-hw="einstein:1"]').count() === 0,
+        `the report should wait for a parent and not count yet: "${panel.slice(0, 300)}"`);
+  shots.push(await shot(page, 'tour-homework-waiting'));
+
+  // A wrong PIN is refused and nothing counts; the right one confirms.
+  let alerted = '';
+  page.once('dialog', d => { alerted = d.message(); d.accept(); });
+  await page.fill('#hw-pin', '0000x');
+  await page.click('[data-hwres$=":confirm"]');
+  await page.waitForTimeout(600);
+  check(/Wrong parent PIN/.test(alerted), `a wrong PIN should be refused, got "${alerted}"`);
+  check(/0 \/ 1/.test(await page.locator('#tour-panel').innerText()), 'a wrong PIN must not count the homework');
+  await page.fill('#hw-pin', env.VERIFY_PIN);
+  await page.click('[data-hwres$=":confirm"]');
+  await page.waitForFunction(() => /Done/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('the right PIN did not finish the weekly homework request'); });
+  check(await page.locator('#hw-pin').count() === 0, 'the parent box should go away once nothing is waiting');
+  shots.push(await shot(page, 'tour-homework-confirmed'));
+  return { detail: 'homework is reported, refused with a wrong PIN, finished after the right PIN', shots };
 });
 
 if (process.argv.includes('--list')) {

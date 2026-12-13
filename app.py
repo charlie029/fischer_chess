@@ -1139,6 +1139,8 @@ def _tour_call(username, fn, *args):
     try:
         out = fn(conn, user["id"], *args)
         conn.commit()
+        if isinstance(out, dict) and "masters" in out:
+            out["approvals_enabled"] = bool(PARENT_PIN)     # homework needs the parent PIN
         return jsonify(out)
     except masters.TourError as e:
         conn.rollback()
@@ -1163,6 +1165,25 @@ def api_db_user_tour_accept(username, rkey):
 def api_db_user_tour_abandon(username, rkey):
     import masters
     return _tour_call(username, masters.abandon, rkey)
+
+
+@app.route("/api/db/users/<username>/tour/requests/<rkey>/homework", methods=["POST"])
+def api_db_user_tour_homework_claim(username, rkey):
+    """The player says they did a session of homework; nothing counts until a parent confirms it."""
+    import masters
+    return _tour_call(username, masters.claim_homework, rkey)
+
+
+@app.route("/api/db/users/<username>/tour/homework/<int:claim_id>/<action>", methods=["POST"])
+def api_db_user_tour_homework_resolve(username, claim_id, action):
+    """A parent confirms or declines a homework claim with the PIN."""
+    import masters
+    if action not in ("confirm", "decline"):
+        return jsonify({"error": "Unknown action."}), 404
+    denied = _check_parent_pin((request.get_json(silent=True) or {}).get("pin"))
+    if denied:
+        return denied
+    return _tour_call(username, masters.resolve_homework, claim_id, action)
 
 
 @app.route("/api/db/users/<username>/tour/seen", methods=["POST"])

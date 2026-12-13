@@ -118,5 +118,113 @@
   "license": "CC BY 3.0",
   "author": "PRO Chess League",
   "page": "https://commons.wikimedia.org/wiki/File:Levy_Rozman_(cropped).png"
+ },
+ "einstein": {
+  "name": "Albert Einstein",
+  "license": "Public domain",
+  "author": "Ferdinand Schmutzer / Adam Cuerden",
+  "page": "https://commons.wikimedia.org/wiki/File:Einstein_1921_by_F_Schmutzer_-_restoration.jpg"
+ },
+ "gandhi": {
+  "name": "Mahatma Gandhi",
+  "license": "Public domain",
+  "author": "Elliott & Fry",
+  "page": "https://commons.wikimedia.org/wiki/File:Mahatma-Gandhi,_studio,_1931.jpg"
+ },
+ "mozart": {
+  "name": "Wolfgang Amadeus Mozart",
+  "license": "Public domain",
+  "author": "Barbara Krafft",
+  "page": "https://commons.wikimedia.org/wiki/File:Wolfgang-amadeus-mozart_1.jpg"
+ },
+ "earhart": {
+  "name": "Amelia Earhart",
+  "license": "Public domain",
+  "author": "NBC Photo-NBC Radio",
+  "page": "https://commons.wikimedia.org/wiki/File:Amelia_Earhart_1935.jpg"
+ },
+ "lovelace": {
+  "name": "Ada Lovelace",
+  "license": "Public domain",
+  "author": "Alfred Edward Chalon",
+  "page": "https://commons.wikimedia.org/wiki/File:Ada_Lovelace_portrait.jpg"
+ },
+ "giza": {
+  "name": "Great Pyramid of Giza",
+  "license": "CC BY 2.5",
+  "author": "Nina",
+  "page": "https://commons.wikimedia.org/wiki/File:Kheops-Pyramid.jpg"
+ },
+ "tajmahal": {
+  "name": "Taj Mahal",
+  "license": "CC BY-SA 4.0",
+  "author": "Yann; edited by Jim Carter",
+  "page": "https://commons.wikimedia.org/wiki/File:Taj_Mahal_(Edited).jpeg"
+ },
+ "machupicchu": {
+  "name": "Machu Picchu",
+  "license": "CC BY-SA 2.0",
+  "author": "Pedro Szekely",
+  "page": "https://commons.wikimedia.org/wiki/File:Machu_Picchu,_Peru.jpg"
+ },
+ "greatwall": {
+  "name": "Great Wall of China",
+  "license": "CC BY-SA 3.0",
+  "author": "Severin.stalder",
+  "page": "https://commons.wikimedia.org/wiki/File:The_Great_Wall_of_China_at_Jinshanling-edit.jpg"
+ },
+ "sydney": {
+  "name": "Sydney Opera House",
+  "license": "CC BY-SA 3.0",
+  "author": "Diliff",
+  "page": "https://commons.wikimedia.org/wiki/File:Sydney_Opera_House_-_Dec_2008.jpg"
+ },
+ "eiffel": {
+  "name": "Eiffel Tower",
+  "license": "Public domain",
+  "author": "Benh LIEU SONG",
+  "page": "https://commons.wikimedia.org/wiki/File:Tour_Eiffel_Wikimedia_Commons.jpg"
+ },
+ "colosseum": {
+  "name": "Colosseum",
+  "license": "CC BY-SA 4.0",
+  "author": "FeaturedPics",
+  "page": "https://commons.wikimedia.org/wiki/File:Colosseo_2020.jpg"
+ },
+ "christ": {
+  "name": "Christ the Redeemer",
+  "license": "CC BY-SA 3.0 de",
+  "author": "Arne Müseler",
+  "page": "https://commons.wikimedia.org/wiki/File:Christ_the_Redeemer_-_Cristo_Redentor.jpg"
+ },
+ "morphy": {
+  "name": "Paul Morphy",
+  "license": "Public domain",
+  "author": "Unknown author",
+  "page": "https://commons.wikimedia.org/wiki/File:Paul_Morphy_Daguerreotype.jpg"
+ },
+ "euwe": {
+  "name": "Max Euwe",
+  "license": "CC0",
+  "author": "Hans van Dijk for Anefo",
+  "page": "https://commons.wikimedia.org/wiki/File:Max_Euwe_(1979).jpg"
+ },
+ "polgar": {
+  "name": "Judit Polgár",
+  "license": "CC0",
+  "author": "Ruperto Miller",
+  "page": "https://commons.wikimedia.org/wiki/File:Judit_polgar_2013.jpg"
+ },
+ "lasker": {
+  "name": "Emanuel Lasker",
+  "license": "Public domain",
+  "author": "Unknown author",
+  "page": "https://commons.wikimedia.org/wiki/File:Emanuel_Lasker_1.jpg"
+ },
+ "alekhine": {
+  "name": "Alexander Alekhine",
+  "license": "Public domain",
+  "author": "George Grantham Bain Collection (Library of Congress)",
+  "page": "https://commons.wikimedia.org/wiki/File:Alexandre_Alekhine_(cropped).jpg"
  }
 }

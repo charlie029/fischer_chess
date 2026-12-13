@@ -13,6 +13,11 @@
   let selected = null;           // master key shown in the panel
   let view = {x: 0, y: 0, z: 1}; // top-left in map units, zoom (screen px per map unit)
   let markerEls = {};
+  // The player's partner Pokémon walks the map. partnerPos is where it stands (map units, at the stop's marker);
+  // the sprite is drawn beside the marker. It hops to a stop when the player picks that stop.
+  let partnerPos = null, partnerEl = null, partnerAt = null, partnerRun = 0;
+  const PKEY = `tour-partner-at-${USER}`;
+  const calm = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const el = (tag, attrs = {}, parent) => {
@@ -49,6 +54,7 @@
       m.inner.setAttribute('transform', `scale(${1 / view.z})`);
       m.label.style.display = (view.z >= 0.55 || k === selected) ? '' : 'none';
     }
+    if (partnerEl) partnerEl.inner.setAttribute('transform', `scale(${1 / view.z})`);
   }
   function zoomAt(factor, sx, sy) {      // sx, sy: screen point (px) that stays put
     const b = box();
@@ -115,8 +121,58 @@
       label.textContent = m.name;
       markerEls[m.key] = {outer, inner, label};
     }
+    drawPartner();
     applyView();
     $('tour-credit').textContent = R.credit || '';
+  }
+
+  // ---- the partner Pokémon ----
+  function drawPartner() {
+    partnerEl = null;
+    if (!S.partner || !partnerPos) return;
+    const outer = el('g', {class: 't-partner', 'pointer-events': 'none', transform: `translate(${partnerPos.x} ${partnerPos.y})`}, svg);
+    const inner = el('g', {}, outer);
+    el('ellipse', {cx: 56, cy: 27, rx: 20, ry: 6, fill: '#0004'}, inner);
+    const lift = el('g', {class: 'pp-lift'}, inner);
+    const body = el('g', {class: 'pp-body' + (partnerRun ? ' moving' : '')}, lift);
+    const img = el('image', {href: S.partner.animated, x: 28, y: -30, width: 56, height: 56, style: 'image-rendering:pixelated'}, body);
+    img.addEventListener('error', () => img.setAttribute('href', S.partner.image), {once: true});
+    partnerEl = {outer, inner, lift, body};
+  }
+  function standingAt(key) { const m = byKey(key); return m ? project(m.lon, m.lat) : null; }
+  function firstPlace() {                 // where the partner starts: where it last stood, else the latest seal, else a request, else Fischer
+    const saved = localStorage.getItem(PKEY);
+    if (saved && byKey(saved) && byKey(saved).status !== 'locked') return saved;
+    const sealed = S.masters.filter(m => m.status === 'sealed').sort((a, b) => (b.sealed_at || '').localeCompare(a.sealed_at || ''))[0];
+    const active = S.masters.find(m => activeCount(m));
+    return (sealed || active || byKey('fischer') || S.masters[0]).key;
+  }
+  function movePartnerTo(key) {
+    const to = standingAt(key);
+    if (!to || !S.partner || partnerAt === key) return;
+    partnerAt = key;
+    if (key.indexOf('secret') !== 0) localStorage.setItem(PKEY, key);
+    if (!partnerPos || calm()) { partnerPos = {x: to[0], y: to[1]}; if (partnerEl) partnerEl.outer.setAttribute('transform', `translate(${to[0]} ${to[1]})`); return; }
+    const from = {x: partnerPos.x, y: partnerPos.y}, run = ++partnerRun;
+    const dist = Math.hypot(to[0] - from.x, to[1] - from.y);
+    const hops = Math.max(2, Math.min(10, Math.round(dist / 120)));
+    const dur = Math.min(3200, 450 * hops), t0 = performance.now();
+    if (partnerEl) partnerEl.body.classList.add('moving');
+    const step = now => {
+      if (run !== partnerRun) return;     // a newer trip took over
+      const t = Math.min(1, (now - t0) / dur), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      partnerPos = {x: from.x + (to[0] - from.x) * e, y: from.y + (to[1] - from.y) * e};
+      if (partnerEl) {
+        partnerEl.outer.setAttribute('transform', `translate(${partnerPos.x} ${partnerPos.y})`);
+        partnerEl.lift.setAttribute('transform', `translate(0 ${-(t < 1 ? 18 * Math.abs(Math.sin(Math.PI * hops * t)) : 0)})`);
+      }
+      if (t < 1) requestAnimationFrame(step);
+      else {
+        partnerRun = 0;
+        if (partnerEl) { partnerEl.body.classList.remove('moving'); partnerEl.body.classList.add('land'); setTimeout(() => partnerEl && partnerEl.body.classList.remove('land'), 400); }
+      }
+    };
+    requestAnimationFrame(step);
   }
 
   // ---- panel ----
@@ -125,18 +181,25 @@
   }
   function rewardHtml(r) {
     if (!r || !r.type) return '';
-    if (r.type === 'catch') return `<div class="got done-reward"><img src="${esc(r.pokemon.image)}" alt=""><div><b>${esc(r.pokemon.name)}</b><br><span class="p-hint">Caught on the tour. It is in your Pokédex.</span></div></div>`;
+    if (r.type === 'catch') return `<div class="got done-reward"><img src="${esc(r.pokemon.image)}" alt=""><div><b>${esc(r.pokemon.name)}</b>${r.rare ? ' ✨' : ''}<br><span class="p-hint">Caught on the tour. It is in your Pokédex.</span></div></div>`;
+    if (r.type === 'catches') return r.pokemon.map(p => `<div class="got done-reward"><img src="${esc(p.image)}" alt=""><div><b>${esc(p.name)}</b><br><span class="p-hint">Caught on the tour. It is in your Pokédex.</span></div></div>`).join('');
+    if (r.type === 'foods') return `<div class="got done-reward"><span style="font-size:2.4em">${r.foods.map(f => esc(f.emoji)).join('')}</span><div><b>${r.foods.length} partner foods</b><br><span class="p-hint">In your partner's bag.</span></div></div>`;
     if (r.type === 'food') return `<div class="got done-reward"><span style="font-size:2.4em">${esc(r.food.emoji)}</span><div><b>${esc(r.food.label)}</b><br><span class="p-hint">In your partner's bag.</span></div></div>`;
     return '';
   }
   function reqHtml(m, r) {
     const pct = Math.round(100 * r.have / r.need);
     let h = `<div class="p-req ${r.state}"><b>${esc(r.label)}</b>`;
+    if (r.hint && r.state !== 'done') h += `<div class="p-hint">ℹ️ ${esc(r.hint)}</div>`;
     if (r.state === 'available') {
       const full = S.active >= S.max_active;
       h += `<div class="p-hint">🎁 ${esc(r.preview)}</div><button class="btn small" data-accept="${esc(r.key)}"${full ? ' disabled' : ''}>${full ? `${S.max_active} requests already` : 'Accept'}</button>`;
     } else if (r.state === 'active') {
-      h += `<div class="p-row"><span>Progress</span><b>${r.have} / ${r.need}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div><button class="btn small ghost" data-drop="${esc(r.key)}">Drop it</button>`;
+      h += `<div class="p-row"><span>Progress</span><b>${r.have} / ${r.need}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div>`;
+      if (r.kind === 'homework') h += r.waiting ? '<div class="p-hint">⏳ Waiting for a parent to confirm.</div>'
+        : r.can_claim ? `<button class="btn small" data-hw="${esc(r.key)}">📚 This week's homework is done</button>`
+        : '<div class="p-hint">✅ Reported this week. Come back next week.</div>';
+      h += `<button class="btn small ghost" data-drop="${esc(r.key)}">Drop it</button>`;
     } else {
       h += `<div class="p-hint">✅ Done</div>${rewardHtml(r.reward)}`;
     }
@@ -144,11 +207,14 @@
   }
   function overview() {
     let h = `<div class="p-sum"><h2>Your tour</h2><span class="p-hint">${S.seals} of ${S.total} seals</span></div>`;
+    h += S.partner
+      ? `<div class="p-partner"><img src="${esc(S.partner.animated)}" onerror="this.onerror=null;this.src='${esc(S.partner.image)}'" alt=""><div><b>${esc(S.partner.name)}</b> · Lv ${esc(S.partner.level)}<br><span class="p-hint">Travels with you. Tap a stop and watch it hop there.</span></div></div>`
+      : '<div class="p-hint" style="margin-bottom:10px">Pick a partner Pokémon on your profile page and it will travel the map with you.</div>';
     const act = S.masters.flatMap(m => (m.requests || []).filter(r => r.state === 'active').map(r => [m, r]));
     h += `<div class="p-step">Active requests (${S.active} of ${S.max_active})</div>`;
     if (!act.length) h += '<div class="p-fact">Tap a master on the map and accept a request. Train as usual and your puzzles and battles count toward it.</div>';
     for (const [m, r] of act) h += `<div class="p-req"><button class="p-link" data-pick="${esc(m.key)}"><b>${esc(m.name)}</b></button>${esc(r.label)}<div class="p-bar"><i style="width:${Math.round(100 * r.have / r.need)}%"></i></div><span class="p-hint">${r.have} / ${r.need}</span></div>`;
-    h += `<div class="p-rules"><b>How it works</b><br>• Pick up to ${S.max_active} requests from the masters.<br>• Train normally: puzzles and Puzzle Battles count.<br>• Finish a master's two requests to earn their seal.<br>• Some masters are hidden. Earn seals and win battles to find them.<br>Hints never lose progress, and neither do wrong answers.</div>`;
+    h += `<div class="p-rules"><b>How it works</b><br>• Pick up to ${S.max_active} requests from the masters.<br>• Train normally. Puzzles, Puzzle Battles and game analysis count. Homework counts when a parent confirms it. Some requests need Puzzle Battle filters, like rook endgames or Caro-Kann puzzles.<br>• Finish a master's two requests to earn their seal.<br>• Each master gives one prize, with their seal, when you finish both requests.<br>• Some stops are places, like the Great Pyramid or the Eiffel Tower.<br>• Some masters are hidden. Earn seals and win battles to find them.<br>Hints never lose progress, and neither do wrong answers.</div>`;
     return h;
   }
   function masterPanel(m) {
@@ -159,14 +225,31 @@
         <div class="p-card"><div class="p-row"><span>🔒 To unlock</span><b>${m.have} / ${m.need}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div><div class="p-hint">${esc(m.hint)}</div></div>`;
     }
     let h = `<div class="p-hero"><img src="${esc(m.avatar)}" alt="" class="${m.status === 'sealed' ? 'sealed' : ''}"><div><div class="p-name">${esc(m.name)}</div><div class="p-place">${esc(m.field)} · ${esc(m.place)}</div></div></div>`;
-    h += `<div class="p-say">“${esc(m.say)}”</div><div class="p-fact">${esc(m.fact)}</div>`;
+    h += `<div class="p-say">“${esc(m.say)}”</div>`;
+    h += m.about ? `<div class="p-fact">${esc(m.about)}</div>` : `<div class="p-fact">${esc(m.fact)}</div>`;
+    if (m.fun) h += `<div class="p-fun">💡 <b>Did you know?</b> ${esc(m.fun)}</div>`;
     if (m.status === 'sealed') h += `<div class="p-card"><div class="got">${stampHtml(m, true)}<div><b>Seal earned!</b><div class="p-hint">${esc((m.sealed_at || '').slice(0, 10))}</div></div></div></div>`;
     h += m.requests.map(r => reqHtml(m, r)).join('');
     return h;
   }
+  function homeworkBox() {
+    const w = S.homework_waiting || [];
+    if (!w.length) return '';
+    let h = '<div class="p-card hw-box"><b>👪 Parents: confirm homework</b><div class="p-hint">Check that the homework was done, then enter the PIN.</div>';
+    h += w.map(x => `<div class="p-row"><span>${esc(x.subject)} homework (${esc(x.master)})</span><span><button class="btn small" data-hwres="${x.id}:confirm">Confirm</button> <button class="btn small ghost" data-hwres="${x.id}:decline">Not yet</button></span></div>`).join('');
+    h += `<label for="hw-pin" class="p-hint">Parent PIN</label><input id="hw-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12">`;
+    if (!S.approvals_enabled) h += '<div class="p-hint">Parent approval is off. Set FISCHER_PARENT_PIN on the server.</div>';
+    return h + '</div>';
+  }
   function renderPanel() {
     const m = selected && byKey(selected);
-    $('tour-panel').innerHTML = (m ? `<button class="p-link" id="tour-all" style="margin-bottom:10px">← Your tour</button>` + masterPanel(m) : overview());
+    $('tour-panel').innerHTML = (m ? `<button class="p-link" id="tour-all" style="margin-bottom:10px">← Your tour</button>` + masterPanel(m) : overview()) + homeworkBox();
+    document.querySelectorAll('[data-hw]').forEach(b => b.onclick = () => post(`${API}/requests/${encodeURIComponent(b.dataset.hw)}/homework`, {}));
+    document.querySelectorAll('[data-hwres]').forEach(b => b.onclick = () => {
+      const [id, what] = b.dataset.hwres.split(':'), pin = $('hw-pin').value.trim();
+      if (!pin) { alert('Type the parent PIN first.'); $('hw-pin').focus(); return; }
+      post(`${API}/homework/${id}/${what}`, {pin});
+    });
     $('tour-stamp-count').textContent = `${S.seals}/${S.total}`;
     document.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => act('accept', b.dataset.accept));
     document.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => act('abandon', b.dataset.drop));
@@ -187,7 +270,9 @@
     fresh.forEach(([m, r], i) => {
       const rw = r.reward || {};
       let prize = '';
-      if (rw.type === 'catch') prize = `<div class="m-prize"><img src="${esc(rw.pokemon.animated)}" onerror="this.onerror=null;this.src='${esc(rw.pokemon.image)}'" alt=""><b>${esc(rw.pokemon.name)}</b><span class="p-hint">added to your Pokédex</span></div>`;
+      if (rw.type === 'catch') prize = `<div class="m-prize"><img src="${esc(rw.pokemon.animated)}" onerror="this.onerror=null;this.src='${esc(rw.pokemon.image)}'" alt=""><b>${esc(rw.pokemon.name)}${rw.rare ? ' ✨' : ''}</b><span class="p-hint">${rw.rare ? 'a rare one, ' : ''}added to your Pokédex</span></div>`;
+      else if (rw.type === 'catches') prize = `<div class="m-prize">${rw.pokemon.map(p => `<img src="${esc(p.animated)}" onerror="this.onerror=null;this.src='${esc(p.image)}'" alt="">`).join('')}<b>${esc(rw.pokemon.map(p => p.name).join(' and '))}</b><span class="p-hint">added to your Pokédex</span></div>`;
+      else if (rw.type === 'foods') prize = `<div class="m-prize"><span style="font-size:3em">${rw.foods.map(f => esc(f.emoji)).join('')}</span><b>${rw.foods.length} partner foods</b><span class="p-hint">in your partner's bag</span></div>`;
       else if (rw.type === 'food') prize = `<div class="m-prize"><span style="font-size:4em">${esc(rw.food.emoji)}</span><b>${esc(rw.food.label)}</b><span class="p-hint">in your partner's bag</span></div>`;
       h += `<h2>${esc(m.name)}: ${esc(r.label)}</h2>${prize}`;
       const lastOfMaster = !fresh.slice(i + 1).some(([mm]) => mm.key === m.key);
@@ -220,6 +305,7 @@
       R = await (await fetch('/static/tour/world.json')).json();
       try { CREDITS = await (await fetch('/static/masters/CREDITS.json')).json(); } catch (e) { CREDITS = {}; }
     }
+    if (S.partner && !partnerPos) { partnerAt = firstPlace(); const p0 = standingAt(partnerAt); partnerPos = {x: p0[0], y: p0[1]}; }
     drawMap(); renderPanel();
     if (first) {
       view.z = 0; applyView();   // clamps to the whole-world fit
@@ -230,13 +316,15 @@
     }
     if (S.unseen) rewardModal();
   }
-  async function act(what, rkey) {
-    const r = await fetch(`${API}/requests/${encodeURIComponent(rkey)}/${what}`, {method: 'POST'});
+  async function post(url, body) {
+    const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
     const d = await r.json();
     if (!r.ok) { alert(d.error || 'That did not work.'); return; }
     S = d; drawMap(); renderPanel();
+    if (S.unseen) rewardModal();
   }
-  function select(key) { selected = key; drawMap(); renderPanel(); }
+  const act = (what, rkey) => post(`${API}/requests/${encodeURIComponent(rkey)}/${what}`);
+  function select(key) { selected = key; movePartnerTo(key); drawMap(); renderPanel(); }
 
   // ---- pointer input: drag to pan, wheel and pinch to zoom, tap a marker ----
   const ptrs = new Map(); let moved = 0, pinch = 0, downKey = null;

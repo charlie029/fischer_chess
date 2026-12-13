@@ -1,5 +1,6 @@
 """Tests for the World Tour masters. Run: python3 -m pytest tests -q"""
 
+import datetime
 import json
 import os
 import random
@@ -16,6 +17,7 @@ import masters  # noqa: E402
 from masters import TourError  # noqa: E402
 from pokedex import LEGENDARY  # noqa: E402
 
+DAY1, DAY2, DAY3, DAY4 = (datetime.date(2026, 12, d) for d in (12, 19, 26, 31))   # one in each of four ISO weeks
 T0 = "2026-12-12 12:00:00"      # the player starts
 T_BEFORE = "2026-12-12 11:00:00"
 T1 = "2026-12-12 12:30:00"      # a request is accepted
@@ -25,8 +27,22 @@ WON_FLAWLESS = json.dumps({"me": {"hp": 50, "cur_hp": 50}})
 WON_HURT = json.dumps({"me": {"hp": 50, "cur_hp": 20}})
 
 
+# The roster's requests are product choices that change. Tests that walk the state machine pin the
+# requests of the masters they use, then restore the real ones.
+PINNED = {
+    "fischer": [masters._req("puzzles", 5), masters._req("battles", 2)],
+    "tal": [masters._req("tactic", 3, "fork"), masters._req("battles", 1)],
+    "capablanca": [masters._req("tactic", 3, "pin"), masters._req("battles", 1)],
+    "anand": [masters._req("puzzles", 8), masters._req("firsttry", 3)],
+    "cleopatra": [masters._req("puzzles", 6), masters._req("battles", 1)],
+}
+
+
 class Base(unittest.TestCase):
     def setUp(self):
+        self._real = {k: masters._BY_KEY[k]["requests"] for k in PINNED}
+        for k, reqs in PINNED.items():
+            masters._BY_KEY[k]["requests"] = reqs
         self._dir = tempfile.TemporaryDirectory()
         self._old_path = db.DB_PATH
         db.DB_PATH = os.path.join(self._dir.name, "test.db")
@@ -39,6 +55,8 @@ class Base(unittest.TestCase):
         random.seed(1)
 
     def tearDown(self):
+        for k, reqs in self._real.items():
+            masters._BY_KEY[k]["requests"] = reqs
         self.conn.close()
         db.DB_PATH = self._old_path
         self._dir.cleanup()
@@ -62,6 +80,28 @@ class Base(unittest.TestCase):
         for _ in range(n):
             self.attempt(self.puzzle(uid, lichess, tactics), at, uid=uid, deep=deep)
         self.conn.commit()
+
+    def lpuzzle(self, rating=1800, themes="", openings="", uid=None, at=T2, correct=1, think_ms=1000, no=1, hinted=0):
+        """A solved Lichess puzzle: a lichess_puzzles row, the player's copy of it and one attempt."""
+        lid = f"L{random.random()}"
+        self.conn.execute("INSERT INTO lichess_puzzles (id, fen, moves, rating, popularity, themes, openings) "
+                          "VALUES (?, ?, 'e2e4 e7e5', ?, 90, ?, ?)", (lid, f"lfen{random.random()}", rating, themes, openings))
+        pid = self.conn.execute("INSERT INTO puzzles (user_id, fen, best_move_uci, lichess_id, status) VALUES (?, ?, 'e2e4', ?, 'battle')",
+                                (uid or self.uid, f"fen{random.random()}", lid)).lastrowid
+        self.conn.execute("INSERT INTO puzzle_attempts (user_id, puzzle_id, attempt_no, think_ms, correct, hinted, created_at) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?)", (uid or self.uid, pid, no, think_ms, correct, hinted, at))
+        self.conn.commit()
+        return pid
+
+    def analyzed_game(self, imported=T2, analyzed=T2, uid=None):
+        gid = self.conn.execute("INSERT INTO games (user_id, pgn, created_at) VALUES (?, '1. e4 e5', ?)",
+                                (uid or self.uid, imported)).lastrowid
+        self.conn.execute("INSERT INTO game_analyses (user_id, game_id, analyzed_at) VALUES (?, ?, ?)",
+                          (uid or self.uid, gid, analyzed))
+        self.conn.commit()
+
+    def count(self, req, since=T1):
+        return masters.count(self.conn, self.uid, req, since)
 
     def battle(self, at=T2, uid=None, status="won", st=WON_HURT):
         self.conn.execute("INSERT INTO battles (user_id, pokemon_id, status, state, ended_at) VALUES (?, 25, ?, ?, ?)",
@@ -104,7 +144,7 @@ class ConfigTest(unittest.TestCase):
     def test_roster_shape(self):
         keys = [m["key"] for m in masters.MASTERS]
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertEqual((len(keys), sum(1 for m in masters.MASTERS if m["hidden"])), (20, 5))
+        self.assertEqual((len(keys), sum(1 for m in masters.MASTERS if m["hidden"])), (38, 5))
 
     def test_every_master_is_well_formed(self):
         credits = json.load(open(os.path.join(ROOT, "static", "masters", "CREDITS.json")))
@@ -112,7 +152,9 @@ class ConfigTest(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(ROOT, "static", "masters", m["key"] + ".png")), m["key"])
             self.assertIn(m["key"], credits)
             self.assertTrue(-90 <= m["lat"] <= 90 and -180 <= m["lon"] <= 180)
-            self.assertEqual(len(m["requests"]), 2)
+            self.assertEqual(len(m["requests"]), 2, m["key"])
+            self.assertIn(m["prize"], masters.REWARD_TYPES)
+            self.assertTrue(m["about"] and m["fun"], m["key"])
             for r in m["requests"]:
                 self.assertIn(r["kind"], masters.KINDS)
                 self.assertGreater(r["n"], 0)
@@ -130,7 +172,7 @@ class ConfigTest(unittest.TestCase):
 class StartAndMaskTest(Base):
     def test_first_open_lists_everyone_and_hides_the_hidden(self):
         s = self.start()
-        self.assertEqual((len(s["masters"]), s["seals"], s["active"]), (20, 0, 0))
+        self.assertEqual((len(s["masters"]), s["seals"], s["active"]), (38, 0, 0))
         hidden = [m for m in s["masters"] if m["hidden"]]
         self.assertEqual(len(hidden), 5)
         for m in hidden:
@@ -140,6 +182,14 @@ class StartAndMaskTest(Base):
             self.assertNotIn("requests", m)
         self.assertNotIn("carlsen", json.dumps(hidden).lower())
         self.assertEqual(self.master(s, "fischer")["status"], "open")
+
+    def test_the_partner_is_on_the_tour_state(self):
+        self.assertIsNone(self.start()["partner"])
+        self.conn.execute("INSERT INTO pokedex_catches (user_id, pokemon_id, puzzle_id, caught_by) VALUES (?, 4, NULL, ?)", (self.uid, self.uid))
+        self.conn.execute("INSERT INTO partner_active (user_id, pokemon_id) VALUES (?, 4)", (self.uid,))
+        self.conn.commit()
+        mate = self.state()["partner"]
+        self.assertEqual((mate["id"], mate["name"], mate["animated"]), (4, "Charmander", "/static/pokedex/anim/4.gif"))
 
     def test_opening_again_changes_nothing(self):
         self.start()
@@ -281,18 +331,14 @@ class CountingTest(Base):
 
 
 class RewardTest(Base):
-    def test_completing_pays_once(self):
+    def test_the_first_request_pays_nothing_and_only_once(self):
         self.accept("fischer:0")
         self.solve(5)
         s = self.state()
         r = self.req(s, "fischer:0")
-        self.assertEqual((r["state"], r["reward"]["type"], s["completed_now"]), ("done", "food", ["fischer:0"]))
-        self.assertEqual(self.food(), 1)
-        again = self.state()
-        self.assertEqual((self.food(), again["completed_now"]), (1, []))
-        self.solve(5, at="2026-12-12 14:00:00")
-        self.state(now="2026-12-12 14:01:00")
-        self.assertEqual(self.food(), 1)
+        self.assertEqual((r["state"], r["reward"]["type"], s["completed_now"]), ("done", "none", ["fischer:0"]))
+        self.assertEqual((self.food(), self.catches()), (0, 0))
+        self.assertEqual(self.state()["completed_now"], [])
 
     def test_the_second_request_pays_a_themed_catch(self):
         self.accept("fischer:1")
@@ -336,6 +382,299 @@ class RewardTest(Base):
         masters.mark_seen(self.conn, self.uid, T2)
         self.conn.commit()
         self.assertFalse(self.state()["unseen"])
+
+
+class NewKindsTest(Base):
+    def test_days_counts_distinct_days_only(self):
+        req = masters._req("days", 3)
+        self.solve(3, at="2026-12-12 13:00:00")
+        self.assertEqual(self.count(req), 1)
+        self.solve(1, at="2026-12-13 09:00:00")
+        self.solve(1, at="2026-12-14 09:00:00")
+        self.assertEqual(self.count(req), 3)
+
+    def test_deep_needs_first_try_after_thinking(self):
+        req = masters._req("deep", 3)
+        self.solve(2, deep=0)
+        self.solve(2, deep=1)
+        self.assertEqual(self.count(req), 2)
+
+    def test_mix_counts_different_tactics(self):
+        req = masters._req("mix", 3)
+        self.solve(3, tactics="fork")
+        self.assertEqual(self.count(req), 1)
+        self.solve(1, tactics="pin")
+        self.solve(1, tactics="skewer")
+        self.assertEqual(self.count(req), 3)
+
+
+class FilterRequestTest(Base):
+    def test_rating_counts_only_puzzles_at_or_above_it(self):
+        req = masters.F(3, min_elo=2000)
+        self.lpuzzle(rating=1999)
+        self.lpuzzle(rating=2000)
+        self.lpuzzle(rating=2150)
+        self.solve(3)                    # the player's own puzzles have no rating, so they never count
+        self.assertEqual(self.count(req), 2)
+
+    def test_phase_and_endgame_type(self):
+        self.lpuzzle(themes="endgame rookEndgame short")
+        self.lpuzzle(themes="endgame pawnEndgame")
+        self.lpuzzle(themes="middlegame fork")
+        self.assertEqual(self.count(masters.F(3, phase="endgame")), 2)
+        self.assertEqual(self.count(masters.F(3, endgame="rookEndgame")), 1)
+        self.assertEqual(self.count(masters.F(3, phase="middlegame")), 1)
+
+    def test_opening_matches_the_family_exactly(self):
+        self.lpuzzle(openings="Caro-Kann_Defense Caro-Kann_Defense_Advance_Variation")
+        self.lpuzzle(openings="Sicilian_Defense")
+        self.assertEqual(self.count(masters.F(3, opening="Caro-Kann_Defense")), 1)
+
+    def test_master_games(self):
+        self.lpuzzle(themes="master short")
+        self.lpuzzle(themes="masterVsMaster master")
+        self.lpuzzle(themes="short")
+        self.assertEqual(self.count(masters.F(3, source="master")), 2)
+        self.assertEqual(self.count(masters.F(3, source="masterVsMaster")), 1)
+
+    def test_combined_filters_and_core_tactic(self):
+        self.lpuzzle(rating=2100, themes="endgame fork")
+        self.lpuzzle(rating=1800, themes="endgame fork")
+        self.assertEqual(self.count(masters.F(3, min_elo=2000, phase="endgame", core="fork")), 1)
+
+    def test_hints_misses_old_solves_and_other_players_do_not_count(self):
+        req = masters.F(3, phase="endgame")
+        self.lpuzzle(themes="endgame", hinted=1)
+        self.lpuzzle(themes="endgame", correct=0)
+        self.lpuzzle(themes="endgame", at=T_BEFORE)
+        self.lpuzzle(themes="endgame", uid=self.other)
+        self.assertEqual(self.count(req), 0)
+        self.lpuzzle(themes="endgame")
+        self.assertEqual(self.count(req), 1)
+
+    def test_the_same_lichess_puzzle_counts_once(self):
+        pid = self.lpuzzle(themes="endgame")
+        self.attempt(pid, at="2026-12-12 14:00:00", no=2)
+        self.conn.commit()
+        self.assertEqual(self.count(masters.F(3, phase="endgame")), 1)
+
+    def test_every_roster_filter_is_a_real_battle_filter(self):
+        import puzzle_filters
+        for m in masters.MASTERS:
+            for r in m["requests"]:
+                if r["kind"] != "filter":
+                    continue
+                for k, v in r["filter"].items():
+                    if k == "min_elo":
+                        self.assertTrue(puzzle_filters.ELO_FLOOR <= v <= puzzle_filters.ELO_HIGH, m["key"])
+                    else:
+                        self.assertIn(v, {c[0] for c in puzzle_filters._CHOICES[k]}, (m["key"], k, v))
+
+    def test_labels(self):
+        L = lambda *a, **k: masters.label(masters.F(*a, **k))
+        self.assertEqual(L(2, min_elo=2000), "Solve 2 puzzles rated 2000+")
+        self.assertEqual(L(3, endgame="rookEndgame"), "Solve 3 rook endgame puzzles")
+        self.assertEqual(L(3, opening="Caro-Kann_Defense"), "Solve 3 Caro-Kann Defense puzzles")
+        self.assertEqual(L(4, source="superGM"), "Solve 4 puzzles from super grandmaster games")
+        self.assertEqual(L(1, phase="middlegame"), "Solve 1 middlegame puzzle")
+        self.assertEqual(L(3, core="fork", min_elo=1900), "Solve 3 fork puzzles rated 1900+")
+
+
+class SpeedStreakAnalyzeTest(Base):
+    def test_fast_needs_first_try_under_the_limit(self):
+        req = masters.FAST(3, 10)
+        self.lpuzzle(think_ms=9999)
+        self.lpuzzle(think_ms=10000)             # not under 10 seconds
+        self.lpuzzle(think_ms=2000, correct=0)
+        self.lpuzzle(think_ms=2000, hinted=1)
+        self.lpuzzle(think_ms=2000, no=2)        # a retry is not a first try
+        self.assertEqual(self.count(req), 1)
+
+    def test_streak_is_the_best_run_and_a_mistake_never_takes_progress_away(self):
+        req = masters.STREAK(3)
+        for i in range(2):
+            self.lpuzzle(at=f"2026-12-12 13:0{i}:00")
+        self.lpuzzle(at="2026-12-12 13:05:00", correct=0)
+        self.assertEqual(self.count(req), 2)
+        for i in range(3):
+            self.lpuzzle(at=f"2026-12-12 13:1{i}:00")
+        self.assertEqual(self.count(req), 3)
+        self.lpuzzle(at="2026-12-12 13:20:00", correct=0)
+        self.assertEqual(self.count(req), 3)
+
+    def test_a_hint_or_a_retry_breaks_the_run(self):
+        self.lpuzzle(at="2026-12-12 13:00:00")
+        self.lpuzzle(at="2026-12-12 13:01:00", hinted=1)
+        self.lpuzzle(at="2026-12-12 13:02:00")
+        self.lpuzzle(at="2026-12-12 13:03:00", no=2)
+        self.lpuzzle(at="2026-12-12 13:04:00")
+        self.assertEqual(self.count(masters.STREAK(3)), 1)
+
+    def test_streak_ignores_training_before_accepting(self):
+        for i in range(4):
+            self.lpuzzle(at=f"2026-12-12 10:0{i}:00")
+        self.assertEqual(self.count(masters.STREAK(3)), 0)
+
+    def test_analyze_counts_games_imported_and_analyzed_after_accepting(self):
+        req = masters.ANALYZE(2)
+        self.analyzed_game(imported=T_BEFORE, analyzed=T2)    # imported before accepting
+        self.analyzed_game(imported=T2, analyzed=T2, uid=self.other)
+        self.assertEqual(self.count(req), 0)
+        self.analyzed_game()
+        self.assertEqual(self.count(req), 1)
+        self.analyzed_game()
+        self.assertEqual(self.count(req), 2)
+
+    def test_labels(self):
+        self.assertEqual(masters.label(masters.FAST(5, 15)), "Solve 5 puzzles on the first try in under 15 seconds each")
+        self.assertEqual(masters.label(masters.STREAK(5)), "Solve 5 puzzles in a row without an error")
+        self.assertEqual(masters.label(masters.ANALYZE(1)), "Import and analyze 1 game")
+        self.assertEqual(masters.label(masters.ANALYZE(3)), "Import and analyze 3 games")
+
+
+class HomeworkTest(Base):
+    """Homework is reported by the player and confirmed by a parent, once a week per request."""
+    RK = "einstein:1"          # finish this week's math homework
+
+    def claim(self, today, now=T2, rk=None):
+        out = masters.claim_homework(self.conn, self.uid, rk or self.RK, now, today=today)
+        self.conn.commit()
+        return out
+
+    def resolve(self, claim_id, action="confirm", now=T2):
+        out = masters.resolve_homework(self.conn, self.uid, claim_id, action, now)
+        self.conn.commit()
+        return out
+
+    def claim_id(self):
+        return self.conn.execute("SELECT MAX(id) FROM tour_homework").fetchone()[0]
+
+    def test_labels(self):
+        self.assertEqual(masters.label(masters.HOMEWORK(1, "math")), "Finish this week's math homework")
+        self.assertEqual(masters.label(masters.HOMEWORK(1, "french")), "Finish this week's French homework")
+        self.assertEqual(masters.label(masters.HOMEWORK(3, "french")), "Finish your French homework for 3 weeks")
+
+    def test_a_claim_counts_only_after_a_parent_confirms(self):
+        self.accept(self.RK)
+        s = self.claim(masters.local_today())
+        r = self.req(s, self.RK)
+        self.assertEqual((r["state"], r["have"], r["waiting"], r["can_claim"]), ("active", 0, True, False))
+        self.assertEqual([w["subject"] for w in s["homework_waiting"]], ["math"])
+        s = self.resolve(self.claim_id())
+        r = self.req(s, self.RK)
+        self.assertEqual((r["state"], s["homework_waiting"]), ("done", []))
+
+    def test_one_report_a_week_and_a_new_week_opens_it_again(self):
+        masters._BY_KEY["einstein"]["requests"][1] = masters.HOMEWORK(3, "math")     # a 3-week request, put back below
+        try:
+            self.accept(self.RK)
+            self.claim(DAY1)
+            with self.assertRaises(TourError):
+                self.claim(DAY1 + datetime.timedelta(days=1))      # the same ISO week
+            self.resolve(self.claim_id())
+            with self.assertRaises(TourError):
+                self.claim(DAY1)                                    # confirmed this week: not again
+            self.claim(DAY2)                                        # next week
+        finally:
+            masters._BY_KEY["einstein"]["requests"][1] = masters.HOMEWORK(1, "math")
+
+    def test_a_declined_claim_can_be_sent_again_the_same_week(self):
+        self.accept(self.RK)
+        self.claim(DAY1)
+        s = self.resolve(self.claim_id(), "decline")
+        self.assertEqual(self.req(s, self.RK)["have"], 0)
+        self.claim(DAY1)
+        s = self.resolve(self.claim_id())
+        self.assertEqual(self.req(s, self.RK)["state"], "done")
+
+    def test_a_confirmed_or_declined_claim_cannot_be_resolved_again(self):
+        self.accept(self.RK)
+        self.claim(DAY1)
+        cid = self.claim_id()
+        self.resolve(cid)
+        for action in ("confirm", "decline"):
+            with self.assertRaises(TourError):
+                self.resolve(cid, action)
+        with self.assertRaises(TourError):
+            self.resolve(cid, "approve")
+
+    def test_a_claim_needs_an_active_homework_request(self):
+        with self.assertRaises(TourError):
+            self.claim(DAY1)                       # not accepted
+        self.accept("fischer:0")
+        with self.assertRaises(TourError):
+            self.claim(DAY1, rk="fischer:0")       # not a homework request
+
+    def test_finishing_both_requests_pays_the_prize_and_the_seal(self):
+        self.accept("einstein:0")                  # streak 5
+        self.accept(self.RK)
+        self.claim(DAY1)
+        s = self.resolve(self.claim_id())
+        self.assertEqual(self.req(s, self.RK)["state"], "done")
+        self.assertEqual(s["seals"], 0)
+        for i in range(5):
+            self.lpuzzle(at=f"2026-12-12 13:0{i}:00")
+        s = self.state()
+        self.assertEqual((s["seals"], self.master(s, "einstein")["status"]), (1, "sealed"))
+
+    def test_other_players_cannot_resolve_my_claim(self):
+        self.accept(self.RK)
+        self.claim(DAY1)
+        with self.assertRaises(TourError):
+            masters.resolve_homework(self.conn, self.other, self.claim_id(), "confirm", T2)
+
+    def test_dropping_the_request_clears_its_claims(self):
+        self.accept(self.RK)
+        self.claim(DAY1)
+        masters.abandon(self.conn, self.uid, self.RK, T2)
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM tour_homework").fetchone()[0], 0)
+        self.accept(self.RK, now="2026-12-12 15:00:00")
+        self.claim(DAY1, now="2026-12-12 15:01:00")          # the same week works again
+
+    def test_the_roster_has_weekly_math_and_french_homework(self):
+        hw = [r for m in masters.MASTERS for r in m["requests"] if r["kind"] == "homework"]
+        self.assertEqual({r["subject"] for r in hw}, {"math", "french"})
+        self.assertTrue(all(r["n"] == 1 for r in hw))
+
+
+class PrizeTest(Base):
+    """A master gives one prize, with the seal. The prize type varies from master to master."""
+
+    def test_the_roster_cycles_prize_types(self):
+        self.assertEqual({m["prize"] for m in masters.MASTERS}, {"catch", "foods", "rare", "double"})
+
+    def test_a_food_pack_comes_with_the_seal_only(self):
+        self.accept("capablanca:0")     # pin puzzles, then a battle
+        self.accept("capablanca:1")
+        self.solve(3, tactics="pin")
+        s = self.state()
+        self.assertEqual((self.food(), s["seals"]), (0, 0))
+        self.battle()
+        s = self.state()
+        r = self.req(s, "capablanca:1")["reward"]
+        self.assertEqual((r["type"], len(r["foods"]), self.food(), s["seals"]), ("foods", 3, 3, 1))
+        self.state(now="2026-12-12 15:00:00")
+        self.assertEqual(self.food(), 3)
+
+    def test_a_rare_prize(self):
+        from pokedex import RARE
+        self.accept("anand:0")
+        self.accept("anand:1")
+        self.solve(8)                   # 8 puzzles, all on the first try
+        r = self.req(self.state(), "anand:1")["reward"]
+        self.assertEqual((r["type"], r["rare"], r["pokemon"]["id"] in RARE, self.catches()), ("catch", True, True, 1))
+
+    def test_a_double_prize_is_two_different_pokemon(self):
+        self.accept("cleopatra:0")
+        self.accept("cleopatra:1")
+        self.solve(6)
+        self.battle()
+        s = self.state()
+        r = self.req(s, "cleopatra:1")["reward"]
+        ids = [p["id"] for p in r["pokemon"]]
+        self.assertEqual((r["type"], len(set(ids)), self.catches(), self.food()), ("catches", 2, 2, 0))
+        self.assertTrue(all(p in masters._BY_KEY["cleopatra"]["pool"] for p in ids))
 
 
 class HiddenTest(Base):
@@ -404,10 +743,13 @@ class CleanupTest(Base):
         self.start()
         self.accept("fischer:0")
         self.seal("tal")
+        self.accept("einstein:1")
+        masters.claim_homework(self.conn, self.uid, "einstein:1", T2, today=DAY1)
+        self.conn.commit()
         db.delete_user("bobby")
         c = db.get_db()
         try:
-            for t in ("tour_player", "tour_requests", "tour_stamps"):
+            for t in ("tour_player", "tour_requests", "tour_stamps", "tour_homework"):
                 self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0], 0, t)
         finally:
             c.close()

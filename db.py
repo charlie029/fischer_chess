@@ -329,6 +329,17 @@ def init_db():
         PRIMARY KEY (user_id, request_key),
         FOREIGN KEY (user_id) REFERENCES users(id)
     )""")
+    # Homework requests: the player says they did a session of homework, a parent confirms with the PIN.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_homework (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        request_key TEXT NOT NULL,
+        day TEXT NOT NULL,                        -- the family's local ISO week of the claim (2026-W50): one claim a week per request
+        claimed_at TEXT NOT NULL,
+        confirmed_at TEXT,
+        declined_at TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS tour_stamps (
         user_id INTEGER NOT NULL,
         stop_key TEXT NOT NULL,
@@ -429,7 +440,7 @@ def delete_user(username):
                      (user["id"], user["id"]))
         conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
         for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food",
-                  "player_ratings", "rating_history", "tour_player", "tour_requests", "tour_stamps"):
+                  "player_ratings", "rating_history", "tour_player", "tour_requests", "tour_stamps", "tour_homework"):
             conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))
