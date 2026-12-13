@@ -1,14 +1,16 @@
-// World Tour page (see tour.py). The server owns all progress; this file draws the map and the panel.
+// World Tour page (see masters.py). The server owns all progress; this file draws the map and the panel.
 (() => {
   const USER = window.TOUR_USER;
   const API = `/api/db/users/${encodeURIComponent(USER)}/tour`;
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const MIN_Z = 0.4, MAX_Z = 3;
+  const MIN_Z = 0.05, MAX_Z = 2.5;
+  const R_AV = 22;                // marker radius in screen px
   const $ = id => document.getElementById(id);
   const svg = $('tour-map');
   let S = null;                  // tour state from the server
-  let R = null;                  // map region (static/tour/<name>.json)
-  let selected = null;           // stop key shown in the panel
+  let R = null;                  // map region (static/tour/world.json)
+  let CREDITS = null;            // static/masters/CREDITS.json
+  let selected = null;           // master key shown in the panel
   let view = {x: 0, y: 0, z: 1}; // top-left in map units, zoom (screen px per map unit)
   let markerEls = {};
 
@@ -27,6 +29,7 @@
     const y = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n;
     return [x - R.origin[0], y - R.origin[1]];
   }
+  const byKey = k => S.masters.find(m => m.key === k);
 
   // ---- view (pan and zoom by changing the SVG viewBox) ----
   function box() { const r = svg.getBoundingClientRect(); return {w: r.width || 1, h: r.height || 1}; }
@@ -41,7 +44,11 @@
     clampView();
     const b = box();
     svg.setAttribute('viewBox', `${view.x} ${view.y} ${b.w / view.z} ${b.h / view.z}`);
-    for (const k in markerEls) markerEls[k].inner.setAttribute('transform', `scale(${1 / view.z})`);
+    for (const k in markerEls) {
+      const m = markerEls[k];
+      m.inner.setAttribute('transform', `scale(${1 / view.z})`);
+      m.label.style.display = (view.z >= 0.55 || k === selected) ? '' : 'none';
+    }
   }
   function zoomAt(factor, sx, sy) {      // sx, sy: screen point (px) that stays put
     const b = box();
@@ -53,8 +60,8 @@
     applyView();
   }
   function focusOn(key, z) {
-    const s = S.stops.find(x => x.key === key); if (!s) return;
-    const [px, py] = project(s.lon, s.lat), b = box();
+    const m = byKey(key); if (!m) return;
+    const [px, py] = project(m.lon, m.lat), b = box();
     if (z) view.z = z;
     clampView();
     view.x = px - b.w / 2 / view.z; view.y = py - b.h / 2 / view.z;
@@ -62,122 +69,146 @@
   }
 
   // ---- drawing ----
+  function activeCount(m) { return (m.requests || []).filter(r => r.state === 'active').length; }
   function drawMap() {
     svg.innerHTML = '';
     const [W, H] = R.size;
     const defs = el('defs', {}, svg);
-    const pat = el('pattern', {id: 'wv', width: 48, height: 24, patternUnits: 'userSpaceOnUse'}, defs);
-    el('path', {d: 'M0 12 q12 -10 24 0 t24 0', fill: 'none', stroke: '#ffffff88', 'stroke-width': 2}, pat);
+    const pat = el('pattern', {id: 'wv', width: 96, height: 48, patternUnits: 'userSpaceOnUse'}, defs);
+    el('path', {d: 'M0 24 q24 -20 48 0 t48 0', fill: 'none', stroke: '#ffffff66', 'stroke-width': 3}, pat);
     const g = el('radialGradient', {id: 'sea', cx: .5, cy: .5, r: .8}, defs);
     el('stop', {offset: 0, 'stop-color': '#7fd6ee'}, g); el('stop', {offset: 1, 'stop-color': '#3fa9d8'}, g);
+    el('clipPath', {id: 'avclip', clipPathUnits: 'objectBoundingBox'}, defs).appendChild(el('circle', {cx: .5, cy: .5, r: .5}));
     el('rect', {width: W, height: H, fill: 'url(#sea)'}, svg);
     el('rect', {width: W, height: H, fill: 'url(#wv)'}, svg);
-    el('path', {d: R.land, fill: 'none', stroke: '#ffffffcc', 'stroke-width': 22, 'stroke-linejoin': 'round'}, svg);
-    el('path', {d: R.land, fill: '#8fd16a', stroke: '#4f9a3a', 'stroke-width': 5, 'stroke-linejoin': 'round'}, svg);
-    el('path', {d: R.land, fill: 'none', stroke: '#b8e68f', 'stroke-width': 2, 'stroke-dasharray': '3 9', 'stroke-linecap': 'round'}, svg);
+    el('path', {d: R.land, fill: 'none', stroke: '#ffffffcc', 'stroke-width': 18, 'stroke-linejoin': 'round'}, svg);
+    el('path', {d: R.land, fill: '#8fd16a', stroke: '#4f9a3a', 'stroke-width': 4, 'stroke-linejoin': 'round'}, svg);
     for (const d of R.decor) {
       const [x, y] = project(d.lon, d.lat);
       if (d.poke) el('image', {href: `/static/pokedex/${d.poke}.png`, x: x - d.size / 2, y: y - d.size / 2, width: d.size, height: d.size, style: 'image-rendering:pixelated', 'pointer-events': 'none'}, svg);
       else { const t = el('text', {x, y, 'font-size': d.size, 'text-anchor': 'middle', 'pointer-events': 'none'}, svg); t.textContent = d.emoji; }
     }
-    // the journey: solid once travelled, dashed ahead
-    const stops = S.stops, pts = stops.map(s => project(s.lon, s.lat));
-    for (let i = 0; i + 1 < stops.length; i++) {
-      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
-      const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
-      const cx = (ax + bx) / 2 - dy / len * len * .18, cy = (ay + by) / 2 + dx / len * len * .18;
-      const done = stops[i + 1].status !== 'locked';
-      el('path', {d: `M${ax} ${ay} Q${cx} ${cy} ${bx} ${by}`, fill: 'none', 'stroke-linecap': 'round', 'stroke-width': 7,
-                  stroke: done ? '#ff9f1c' : '#8a5a2b', 'stroke-dasharray': done ? '' : '2 16'}, svg);
-    }
     markerEls = {};
-    stops.forEach((s, i) => {
-      const [x, y] = pts[i];
-      const outer = el('g', {transform: `translate(${x} ${y})`, 'data-key': s.key, style: 'cursor:pointer'}, svg);
+    // the selected master is drawn last so it sits on top of its neighbours
+    const order = S.masters.slice().sort((a, b) => (a.key === selected) - (b.key === selected));
+    for (const m of order) {
+      const [x, y] = project(m.lon, m.lat);
+      const outer = el('g', {transform: `translate(${x} ${y})`, 'data-key': m.key, style: 'cursor:pointer'}, svg);
       const inner = el('g', {}, outer);
-      const col = s.status === 'completed' ? '#4cc38a' : s.status === 'current' ? '#ffb703' : '#b0b7c8';
-      if (s.status === 'current') el('circle', {r: 44, fill: '#ffd166', class: 'pulse'}, inner);
-      const ring = el('circle', {r: 26, fill: col, stroke: s.key === selected ? '#2b2b6b' : '#fff', 'stroke-width': 5}, inner);
-      const ic = el('text', {y: 9, 'text-anchor': 'middle', 'font-size': 24, fill: '#fff'}, inner);
-      ic.textContent = s.status === 'completed' ? '✓' : s.status === 'current' ? '📍' : '🔒';
-      const lab = el('text', {x: 0, y: -38, 'text-anchor': 'middle', 'font-size': 21, 'font-weight': 800, fill: '#2b2b6b', stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke'}, inner);
-      lab.textContent = s.name;
-      markerEls[s.key] = {outer, inner, ring};
-    });
+      const col = m.status === 'sealed' ? '#4cc38a' : m.status === 'open' ? '#f5b83d' : '#8b93a8';
+      if (m.key === selected) el('circle', {r: R_AV + 9, fill: '#ffffffaa'}, inner);
+      el('circle', {r: R_AV + 3, fill: col, stroke: m.key === selected ? '#2b2b6b' : '#fff', 'stroke-width': 3}, inner);
+      if (m.avatar) {
+        el('image', {href: m.avatar, x: -R_AV, y: -R_AV, width: R_AV * 2, height: R_AV * 2, 'clip-path': 'url(#avclip)'}, inner);
+      } else {
+        el('circle', {r: R_AV, fill: '#2a3042'}, inner);
+        const q = el('text', {y: 9, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 800, fill: '#cfd5e6'}, inner); q.textContent = '?';
+      }
+      if (m.status === 'sealed') {
+        el('circle', {cx: 17, cy: -17, r: 9, fill: '#4cc38a', stroke: '#fff', 'stroke-width': 2}, inner);
+        const t = el('text', {x: 17, y: -12, 'text-anchor': 'middle', 'font-size': 12, fill: '#fff', 'font-weight': 800}, inner); t.textContent = '✓';
+      } else if (activeCount(m)) {
+        el('circle', {cx: 17, cy: -17, r: 9, fill: '#ff7a1a', stroke: '#fff', 'stroke-width': 2}, inner);
+        const t = el('text', {x: 17, y: -12.5, 'text-anchor': 'middle', 'font-size': 12, fill: '#fff', 'font-weight': 800}, inner); t.textContent = activeCount(m);
+      }
+      const label = el('text', {x: 0, y: R_AV + 20, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#2b2b6b', stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke'}, inner);
+      label.textContent = m.name;
+      markerEls[m.key] = {outer, inner, label};
+    }
     applyView();
     $('tour-credit').textContent = R.credit || '';
   }
 
   // ---- panel ----
-  function stampHtml(s, small) {
-    return `<div class="stamp${small ? ' sm' : ''}"><small>VISITED</small><big>${esc(s.name.toUpperCase())}</big><small>${esc(s.place.split(',').pop().trim().toUpperCase())}</small></div>`;
+  function stampHtml(m, small) {
+    return `<div class="stamp${small ? ' sm' : ''}"><small>SEAL</small><big>${esc(m.name.toUpperCase())}</big><small>${esc(m.place.split(',').pop().trim().toUpperCase())}</small></div>`;
   }
   function rewardHtml(r) {
     if (!r || !r.type) return '';
-    if (r.type === 'catch') return `<div class="got"><img src="${esc(r.pokemon.image)}" alt=""><div><b>${esc(r.pokemon.name)}</b><br><span class="p-hint">Caught on the tour. It is in your Pokédex.</span></div></div>`;
-    if (r.type === 'food') return `<div class="got"><span style="font-size:2.4em">${esc(r.food.emoji)}</span><div><b>${esc(r.food.label)} food</b><br><span class="p-hint">In your partner's bag.</span></div></div>`;
-    return `<div class="p-hint">${esc(r.label || 'Passport stamp')}</div>`;
+    if (r.type === 'catch') return `<div class="got done-reward"><img src="${esc(r.pokemon.image)}" alt=""><div><b>${esc(r.pokemon.name)}</b><br><span class="p-hint">Caught on the tour. It is in your Pokédex.</span></div></div>`;
+    if (r.type === 'food') return `<div class="got done-reward"><span style="font-size:2.4em">${esc(r.food.emoji)}</span><div><b>${esc(r.food.label)}</b><br><span class="p-hint">In your partner's bag.</span></div></div>`;
+    return '';
+  }
+  function reqHtml(m, r) {
+    const pct = Math.round(100 * r.have / r.need);
+    let h = `<div class="p-req ${r.state}"><b>${esc(r.label)}</b>`;
+    if (r.state === 'available') {
+      const full = S.active >= S.max_active;
+      h += `<div class="p-hint">🎁 ${esc(r.preview)}</div><button class="btn small" data-accept="${esc(r.key)}"${full ? ' disabled' : ''}>${full ? `${S.max_active} requests already` : 'Accept'}</button>`;
+    } else if (r.state === 'active') {
+      h += `<div class="p-row"><span>Progress</span><b>${r.have} / ${r.need}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div><button class="btn small ghost" data-drop="${esc(r.key)}">Drop it</button>`;
+    } else {
+      h += `<div class="p-hint">✅ Done</div>${rewardHtml(r.reward)}`;
+    }
+    return h + '</div>';
+  }
+  function overview() {
+    let h = `<div class="p-sum"><h2>Your tour</h2><span class="p-hint">${S.seals} of ${S.total} seals</span></div>`;
+    const act = S.masters.flatMap(m => (m.requests || []).filter(r => r.state === 'active').map(r => [m, r]));
+    h += `<div class="p-step">Active requests (${S.active} of ${S.max_active})</div>`;
+    if (!act.length) h += '<div class="p-fact">Tap a master on the map and accept a request. Train as usual and your puzzles and battles count toward it.</div>';
+    for (const [m, r] of act) h += `<div class="p-req"><button class="p-link" data-pick="${esc(m.key)}"><b>${esc(m.name)}</b></button>${esc(r.label)}<div class="p-bar"><i style="width:${Math.round(100 * r.have / r.need)}%"></i></div><span class="p-hint">${r.have} / ${r.need}</span></div>`;
+    h += `<div class="p-rules"><b>How it works</b><br>• Pick up to ${S.max_active} requests from the masters.<br>• Train normally: puzzles and Puzzle Battles count.<br>• Finish a master's two requests to earn their seal.<br>• Some masters are hidden. Earn seals and win battles to find them.<br>Hints never lose progress, and neither do wrong answers.</div>`;
+    return h;
+  }
+  function masterPanel(m) {
+    if (m.status === 'locked') {
+      const pct = Math.round(100 * m.have / m.need);
+      return `<div class="p-hero"><div class="q">?</div><div><div class="p-name">A hidden master</div><div class="p-place">Somewhere around here</div></div></div>
+        <div class="p-fact">Someone is waiting here. Keep training to meet them.</div>
+        <div class="p-card"><div class="p-row"><span>🔒 To unlock</span><b>${m.have} / ${m.need}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div><div class="p-hint">${esc(m.hint)}</div></div>`;
+    }
+    let h = `<div class="p-hero"><img src="${esc(m.avatar)}" alt="" class="${m.status === 'sealed' ? 'sealed' : ''}"><div><div class="p-name">${esc(m.name)}</div><div class="p-place">${esc(m.field)} · ${esc(m.place)}</div></div></div>`;
+    h += `<div class="p-say">“${esc(m.say)}”</div><div class="p-fact">${esc(m.fact)}</div>`;
+    if (m.status === 'sealed') h += `<div class="p-card"><div class="got">${stampHtml(m, true)}<div><b>Seal earned!</b><div class="p-hint">${esc((m.sealed_at || '').slice(0, 10))}</div></div></div></div>`;
+    h += m.requests.map(r => reqHtml(m, r)).join('');
+    return h;
   }
   function renderPanel() {
-    const s = S.stops.find(x => x.key === selected) || S.stops.find(x => x.key === S.current);
-    const rules = S.points_rules;
-    let h = `<div class="p-step">${s.status === 'current' ? 'Current destination' : s.status === 'completed' ? 'Visited' : 'Coming up'} · Stop ${s.index + 1} of ${S.total}</div>`;
-    h += `<div class="p-name">${esc(s.name)}</div><div class="p-place">${esc(s.place)}</div><div class="p-fact">${esc(s.fact)}</div>`;
-    if (s.status === 'current') {
-      const pct = S.cost ? Math.round(100 * S.points / S.cost) : 100;
-      h += `<div class="p-card"><div class="p-row"><span>🧭 Travel meter</span><b>${S.points} / ${S.cost}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div>`;
-      h += S.arrived ? '<div class="p-hint">You made it!</div>' : '<div class="p-hint">Fills as you train. No separate tasks.</div>';
-      h += '</div>';
-      if (S.arrived) {
-        h += `<div class="p-card"><div class="got">${stampHtml(s, true)}<div>${rewardHtml(s.reward)}</div></div></div>`;
-        h += S.can_travel ? `<button class="btn" id="tour-go">Travel to ${esc(S.next)} ✈️</button>` : '<div class="p-hint">That was the last stop for now. More places are coming!</div>';
-      } else {
-        h += `<div class="p-reward">🎁 Arrive to earn: ${esc(s.reward_preview)}</div>`;
-        h += `<div class="p-rules"><b>How you earn travel points</b><br>• New puzzle solved from your games: +${rules.puzzle}<br>• Puzzle Battle won: +${rules.battle}<br>• Solves with a hint: no points<br>Wrong answers and lost battles never lose points.</div>`;
-        const next = S.stops[s.index + 1];
-        if (next) h += `<div class="p-hint" style="margin-top:14px">Next stop: ${esc(next.name)} 🔒</div>`;
-      }
-    } else if (s.status === 'completed') {
-      h += `<div class="p-card"><div class="got">${stampHtml(s, true)}<div>${rewardHtml(s.reward)}<div class="p-hint">Visited ${esc((s.earned_at || '').slice(0, 10))}</div></div></div></div>`;
-      if (s.key === S.current) h += S.can_travel ? `<button class="btn" id="tour-go">Travel to ${esc(S.next)} ✈️</button>` : '<div class="p-hint">That was the last stop for now. More places are coming!</div>';
-    } else {
-      const prev = S.stops[s.index - 1];
-      h += `<div class="p-card"><div class="p-row"><span>🔒 Locked</span><b>${s.cost} points</b></div><div class="p-hint">Finish ${esc(prev ? prev.name : 'the stop before')} first. Then ${s.cost} travel points get you here.</div></div>`;
-      h += `<div class="p-reward">🎁 Arrive to earn: ${esc(s.reward_preview)}</div>`;
-    }
-    $('tour-panel').innerHTML = h;
-    const go = $('tour-go'); if (go) go.onclick = travel;
-    $('tour-stamp-count').textContent = `${S.stamps}/${S.total}`;
+    const m = selected && byKey(selected);
+    $('tour-panel').innerHTML = (m ? `<button class="p-link" id="tour-all" style="margin-bottom:10px">← Your tour</button>` + masterPanel(m) : overview());
+    $('tour-stamp-count').textContent = `${S.seals}/${S.total}`;
+    document.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => act('accept', b.dataset.accept));
+    document.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => act('abandon', b.dataset.drop));
+    document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { select(b.dataset.pick); focusOn(b.dataset.pick, Math.max(view.z, 0.7)); });
+    const all = $('tour-all'); if (all) all.onclick = () => { selected = null; drawMap(); renderPanel(); };
   }
 
   // ---- modals ----
-  function openModal(html) { $('tour-modal-box').innerHTML = html; $('tour-modal').hidden = false; }
+  function openModal(html) { $('tour-modal-box').innerHTML = html; $('tour-modal').hidden = false; const c = $('tour-modal-close'); if (c) c.onclick = closeModal; }
   function closeModal() { $('tour-modal').hidden = true; }
   $('tour-modal').addEventListener('click', e => { if (e.target.id === 'tour-modal') closeModal(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
 
-  function arrivalModal() {
-    const s = S.stops.find(x => x.key === S.current);
-    const seenKey = `tour_seen_${USER}_${s.key}`;
-    if (sessionStorage.getItem(seenKey)) return;
-    sessionStorage.setItem(seenKey, '1');
-    const r = s.reward || {};
-    let prize = '';
-    if (r.type === 'catch') prize = `<div class="m-prize"><img src="${esc(r.pokemon.animated)}" onerror="this.onerror=null;this.src='${esc(r.pokemon.image)}'" alt=""><b>${esc(r.pokemon.name)}</b><span class="p-hint">added to your Pokédex</span></div>`;
-    else if (r.type === 'food') prize = `<div class="m-prize"><span style="font-size:4em">${esc(r.food.emoji)}</span><b>${esc(r.food.label)} food</b><span class="p-hint">in your partner's bag</span></div>`;
-    openModal(`<div class="m-eyebrow">Destination complete</div><div style="display:flex;justify-content:center;margin:14px 0">${stampHtml(s)}</div>
-      <h2>You earned the ${esc(s.name)} stamp!</h2><div class="m-sub">${esc(s.fact)}</div>${prize}
-      ${S.can_travel ? `<button class="btn" id="tour-modal-go">Travel to ${esc(S.next)} ✈️</button> <button class="btn ghost" id="tour-modal-close">Stay here</button>`
-        : `<div class="m-sub"><b>You finished the whole tour so far!</b> More places are coming.</div><button class="btn" id="tour-modal-close">Close</button>`}`);
-    const g = $('tour-modal-go'); if (g) g.onclick = travel;
-    $('tour-modal-close').onclick = closeModal;
+  function rewardModal() {
+    const fresh = S.masters.flatMap(m => (m.requests || []).filter(r => r.state === 'done' && r.unseen).map(r => [m, r]));
+    if (!fresh.length) return;
+    let h = '<div class="m-eyebrow">Request complete</div>';
+    fresh.forEach(([m, r], i) => {
+      const rw = r.reward || {};
+      let prize = '';
+      if (rw.type === 'catch') prize = `<div class="m-prize"><img src="${esc(rw.pokemon.animated)}" onerror="this.onerror=null;this.src='${esc(rw.pokemon.image)}'" alt=""><b>${esc(rw.pokemon.name)}</b><span class="p-hint">added to your Pokédex</span></div>`;
+      else if (rw.type === 'food') prize = `<div class="m-prize"><span style="font-size:4em">${esc(rw.food.emoji)}</span><b>${esc(rw.food.label)}</b><span class="p-hint">in your partner's bag</span></div>`;
+      h += `<h2>${esc(m.name)}: ${esc(r.label)}</h2>${prize}`;
+      const lastOfMaster = !fresh.slice(i + 1).some(([mm]) => mm.key === m.key);
+      if (m.status === 'sealed' && lastOfMaster)
+        h += `<div style="display:flex;justify-content:center;margin:12px 0">${stampHtml(m)}</div><div class="m-sub"><b>You earned the ${esc(m.name)} seal!</b></div>`;
+    });
+    h += '<button class="btn" id="tour-modal-close">Great!</button>';
+    openModal(h);
+    fetch(`${API}/seen`, {method: 'POST'});
   }
   function passportModal() {
-    const pages = S.stops.map(s => s.status === 'completed'
-      ? `<div class="pp-page">${stampHtml(s, true)}<b>${esc(s.name)}</b><span>${esc((s.earned_at || '').slice(0, 10))}</span></div>`
-      : `<div class="pp-page lock"><div style="font-size:2.4em">🔒</div><b>${esc(s.name)}</b><span>${s.status === 'current' ? 'You are heading here' : 'Not visited yet'}</span></div>`).join('');
-    openModal(`<div class="m-eyebrow">Passport</div><h2>${esc(USER)}'s stamps</h2><div class="m-sub">${S.stamps} of ${S.total} places visited. Stamps are permanent.</div><div class="pp-grid">${pages}</div><button class="btn" id="tour-modal-close">Close</button>`);
-    $('tour-modal-close').onclick = closeModal;
+    const pages = S.masters.map(m => m.status === 'locked'
+      ? `<div class="pp-page lock"><div style="font-size:2.4em">❓</div><b>Hidden master</b><span>Not found yet</span></div>`
+      : m.status === 'sealed'
+        ? `<div class="pp-page"><img class="av" src="${esc(m.avatar)}" alt=""><b>${esc(m.name)}</b><span>${esc((m.sealed_at || '').slice(0, 10))}</span></div>`
+        : `<div class="pp-page lock"><img class="av" src="${esc(m.avatar)}" alt=""><b>${esc(m.name)}</b><span>No seal yet</span></div>`).join('');
+    openModal(`<div class="m-eyebrow">Passport</div><h2>${esc(USER)}'s seals</h2><div class="m-sub">${S.seals} of ${S.total} masters sealed. Seals are permanent.</div><div class="pp-grid">${pages}</div><button class="btn" id="tour-modal-close">Close</button>`);
+  }
+  function creditsModal() {
+    const rows = Object.entries(CREDITS || {}).map(([k, c]) => `<div><b>${esc(c.name)}</b>: <a href="${esc(c.page)}" target="_blank" rel="noopener">photo</a> by ${esc(c.author)}, ${esc(c.license)}</div>`).join('');
+    openModal(`<div class="m-eyebrow">Credits</div><h2>Photo credits</h2><div class="m-sub">Portraits are photos and artworks from Wikimedia Commons, cropped and recolored for this game. Land shapes are from Natural Earth (public domain).</div><div class="cr-list">${rows}</div><button class="btn" id="tour-modal-close">Close</button>`);
   }
 
   // ---- actions ----
@@ -186,19 +217,24 @@
     if (!r.ok) { $('tour-loading').textContent = 'Could not load the tour.'; return; }
     S = await r.json();
     if (first) {
-      selected = S.current;
-      const reg = await (await fetch(`/static/tour/${S.stops[0].region}.json`)).json();
-      R = reg;
+      R = await (await fetch('/static/tour/world.json')).json();
+      try { CREDITS = await (await fetch('/static/masters/CREDITS.json')).json(); } catch (e) { CREDITS = {}; }
     }
     drawMap(); renderPanel();
-    if (first) { view.z = 1; focusOn(S.current, 1); $('tour-loading').style.display = 'none'; }
-    if (S.arrived) arrivalModal();
+    if (first) {
+      view.z = 0; applyView();   // clamps to the whole-world fit
+      const a = S.masters.find(m => activeCount(m));
+      if (a) focusOn(a.key, 0.7);
+      else { const [px] = project(15, 30); view.x = px - box().w / 2 / view.z; applyView(); }   // Europe and Africa in the middle
+      $('tour-loading').style.display = 'none';
+    }
+    if (S.unseen) rewardModal();
   }
-  async function travel() {
-    const r = await fetch(`${API}/travel`, {method: 'POST'});
+  async function act(what, rkey) {
+    const r = await fetch(`${API}/requests/${encodeURIComponent(rkey)}/${what}`, {method: 'POST'});
     const d = await r.json();
-    if (!r.ok) { alert(d.error || 'Could not travel.'); return; }
-    closeModal(); S = d; selected = S.current; drawMap(); renderPanel(); focusOn(S.current);
+    if (!r.ok) { alert(d.error || 'That did not work.'); return; }
+    S = d; drawMap(); renderPanel();
   }
   function select(key) { selected = key; drawMap(); renderPanel(); }
 
@@ -226,13 +262,18 @@
   });
   const up = e => {
     ptrs.delete(e.pointerId); pinch = 0;
-    if (!ptrs.size) { svg.classList.remove('drag'); if (moved < 8 && downKey) select(downKey); downKey = null; }
+    if (!ptrs.size) {
+      svg.classList.remove('drag');
+      if (moved < 8) { if (downKey) select(downKey); else if (selected) { selected = null; drawMap(); renderPanel(); } }
+      downKey = null;
+    }
   };
   svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
   svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
   $('tour-zin').onclick = () => zoomAt(1.4); $('tour-zout').onclick = () => zoomAt(1 / 1.4);
-  $('tour-home').onclick = () => { selected = S.current; drawMap(); renderPanel(); focusOn(S.current, 1); };
+  $('tour-home').onclick = () => { view.z = 0; applyView(); };
   $('tour-passport-btn').onclick = () => S && passportModal();
+  $('tour-credits-btn').onclick = () => creditsModal();
   window.addEventListener('resize', () => R && applyView());
   load(true);
 })();

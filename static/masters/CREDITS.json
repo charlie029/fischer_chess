@@ -1,0 +1,122 @@
+{
+ "fischer": {
+  "name": "Bobby Fischer",
+  "license": "CC0",
+  "author": "Nationaal Archief / Anefo",
+  "page": "https://commons.wikimedia.org/wiki/File:Bobby_Fischer_1972_(cropped).jpg"
+ },
+ "tal": {
+  "name": "Mikhail Tal",
+  "license": "CC0",
+  "author": "Rob Croes for Anefo / Nationaal Archief",
+  "page": "https://commons.wikimedia.org/wiki/File:Mikhail_Tal_1988.jpg"
+ },
+ "capablanca": {
+  "name": "José Raúl Capablanca",
+  "license": "Public domain",
+  "author": "Agence Rol / BnF",
+  "page": "https://commons.wikimedia.org/wiki/File:M._(Jos%C3%A9_Ra%C3%BAl)_Capablanca,_champion_d%27%C3%A9checs_-_btv1b53045803j.jpg"
+ },
+ "anand": {
+  "name": "Viswanathan Anand",
+  "license": "Public domain",
+  "author": "Unknown author",
+  "page": "https://commons.wikimedia.org/wiki/File:Viswanathan_Anand_08_14_2005_(cropped).jpg"
+ },
+ "hou": {
+  "name": "Hou Yifan",
+  "license": "CC BY-SA 4.0",
+  "author": "GFHund",
+  "page": "https://commons.wikimedia.org/wiki/File:Hou_Yifan_Baden-Baden_2017.jpeg"
+ },
+ "cleopatra": {
+  "name": "Cleopatra",
+  "license": "CC0",
+  "author": "Gary Todd from Xinzheng, China",
+  "page": "https://commons.wikimedia.org/wiki/File:Marble_Portrait_of_Cleopatra_VII,_50-38_BC,_from_Via_Appia_in_Latium_(28657888341).jpg"
+ },
+ "mandela": {
+  "name": "Nelson Mandela",
+  "license": "CC BY 2.0",
+  "author": "South Africa The Good News",
+  "page": "https://commons.wikimedia.org/wiki/File:Nelson_Mandela_(3199016034).jpg"
+ },
+ "ramanujan": {
+  "name": "Srinivasa Ramanujan",
+  "license": "Public domain",
+  "author": "Unknown author",
+  "page": "https://commons.wikimedia.org/wiki/File:Srinivasa_Ramanujan-_Add._MS_a947.jpg"
+ },
+ "hokusai": {
+  "name": "Katsushika Hokusai",
+  "license": "Public domain",
+  "author": "Keisai Eisen",
+  "page": "https://commons.wikimedia.org/wiki/File:Portrait_of_Katsushika_Hokusai_by_disciple_Keisai_Eisen.png"
+ },
+ "leonardo": {
+  "name": "Leonardo da Vinci",
+  "license": "Public domain",
+  "author": "Attributed to Francesco Melzi",
+  "page": "https://commons.wikimedia.org/wiki/File:A_portrait_of_Leonardo,_by_Francesco_Melzi.jpg"
+ },
+ "curie": {
+  "name": "Marie Curie",
+  "license": "Public domain",
+  "author": "Nobel foundation",
+  "page": "https://commons.wikimedia.org/wiki/File:Marie_Curie_1903.jpg"
+ },
+ "kjohnson": {
+  "name": "Katherine Johnson",
+  "license": "Public domain",
+  "author": "Adam Cuerden",
+  "page": "https://commons.wikimedia.org/wiki/File:Katherine_Johnson_at_NASA,_in_1966.jpg"
+ },
+ "kahlo": {
+  "name": "Frida Kahlo",
+  "license": "Public domain",
+  "author": "Magda Pach",
+  "page": "https://commons.wikimedia.org/wiki/File:Frida_Kahlo_by_Magda_Pach.jpg"
+ },
+ "santos": {
+  "name": "Alberto Santos-Dumont",
+  "license": "Public domain",
+  "author": "Nadar",
+  "page": "https://commons.wikimedia.org/wiki/File:Alberto_Santos-Dumont_by_Nadar.jpg"
+ },
+ "hillary": {
+  "name": "Edmund Hillary",
+  "license": "CC BY 4.0",
+  "author": "Photographer unidentified",
+  "page": "https://commons.wikimedia.org/wiki/File:Sir_Edmund_Hillary_1958.jpg"
+ },
+ "carlsen": {
+  "name": "Magnus Carlsen",
+  "license": "CC BY-SA 4.0",
+  "author": "Lennart Ootes",
+  "page": "https://commons.wikimedia.org/wiki/File:FIDE_World_FR_Chess_Championship_2019_-_Magnus_Carlsen_(cropped).jpg"
+ },
+ "kasparov": {
+  "name": "Garry Kasparov",
+  "license": "CC BY-SA 4.0",
+  "author": "Jaan Künnap",
+  "page": "https://commons.wikimedia.org/wiki/File:Garry_Kasparov_Venemaa_maletaja,_maletreener_ja_poliitik_2013.jpg"
+ },
+ "nakamura": {
+  "name": "Hikaru Nakamura",
+  "license": "CC BY-SA 2.0",
+  "author": "Andreas Kontokanis from Piraeus, Greece - photo",
+  "page": "https://commons.wikimedia.org/wiki/File:Hikaru_Nakamura_(2016)_crop.jpg"
+ },
+ "ding": {
+  "name": "Ding Liren",
+  "license": "CC BY-SA 2.0",
+  "author": "Frans Peeters",
+  "page": "https://commons.wikimedia.org/wiki/File:Ding_Liren_in_2023_(cropped).jpg"
+ },
+ "rozman": {
+  "name": "Levy Rozman",
+  "license": "CC BY 3.0",
+  "author": "PRO Chess League",
+  "page": "https://commons.wikimedia.org/wiki/File:Levy_Rozman_(cropped).png"
+ }
+}

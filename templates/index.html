@@ -224,7 +224,7 @@
   #promo-picker { position:absolute; z-index:20; display:flex; flex-direction:column; background:#f4efd8; border-radius:6px; box-shadow:0 4px 18px #000a; overflow:hidden; }
   #promo-picker button { border:0; padding:0; background-color:#f4efd8; background-size:90%; background-repeat:no-repeat; background-position:center; cursor:pointer; border-radius:0; }
   #promo-picker button:hover, #promo-picker button:focus { background-color:#ffd96b; }
-  /* ---- World Tour (tour.py): a toast when training moves the journey forward ---- */
+  /* ---- World Tour (masters.py): a toast when training moves the journey forward ---- */
   #tour-toast { position:fixed; right:16px; bottom:16px; z-index:50; background:#12151d; border:1px solid #4cc38a; border-radius:12px; padding:10px 16px; max-width:320px; box-shadow:0 6px 20px #0008; display:none; font-size:.9em; }
   #tour-toast.on { display:block; } #tour-toast a { color:#f5b83d; font-weight:bold; }
   /* ---- Legendary Challenge (legendary.py): the checklist lives on the profile page; here is a one-line link ---- */
@@ -1300,7 +1300,7 @@ async function setPuzzleStatus(puzzleId, status, attempt) {
   if (status === 'solved_first_try' || status === 'solved_retry') tourCheck();
 }
 
-// ---- World Tour (tour.py): the server counts the points; this only tells the player when they move ----
+// ---- World Tour (masters.py): the server counts the progress; this only tells the player when it moves ----
 let tourLast = null, tourToastTimer = null;
 async function tourCheck(silent) {
   if (!activeProfile) return;
@@ -1308,14 +1308,18 @@ async function tourCheck(silent) {
     const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/tour`);
     if (!r.ok) return;
     const t = await r.json();
+    const now = {};
+    for (const m of t.masters) for (const q of (m.requests || [])) if (q.state !== 'available') now[q.key] = {have: q.have, done: q.state === 'done', who: m.name, label: q.label, need: q.need};
     const was = tourLast;
-    tourLast = {key: t.current, points: t.points, arrived: t.arrived};
-    if (silent || !was || was.key !== t.current) return;
+    tourLast = {reqs: now, seals: t.seals};
+    if (silent || !was) return;
     const link = `<a href="/tour/${encodeURIComponent(activeProfile)}">Open the map</a>`;
-    const here = t.stops.find(s => s.key === t.current).name;
     let msg = null;
-    if (t.arrived && !was.arrived) msg = `🎉 <b>You arrived at ${bEsc(here)}!</b> ${link}`;
-    else if (t.points > was.points) msg = `🗺️ <b>+${t.points - was.points} travel point${t.points - was.points > 1 ? 's' : ''}</b> · ${bEsc(here)} ${t.points} / ${t.cost}`;
+    const finished = Object.entries(now).find(([k, q]) => q.done && !(was.reqs[k] && was.reqs[k].done));
+    const moved = Object.entries(now).find(([k, q]) => !q.done && was.reqs[k] && q.have > was.reqs[k].have);
+    if (t.seals > was.seals) msg = `🛂 <b>New passport seal!</b> ${link}`;
+    else if (finished) msg = `🎉 <b>${bEsc(finished[1].who)}: request complete!</b> ${link}`;
+    else if (moved) msg = `🗺️ <b>${bEsc(moved[1].who)}</b> · ${bEsc(moved[1].label)} ${moved[1].have} / ${moved[1].need}`;
     if (!msg) return;
     const el = document.getElementById('tour-toast');
     el.innerHTML = msg; el.classList.add('on');

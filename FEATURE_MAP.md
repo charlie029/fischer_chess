@@ -89,26 +89,29 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 |---|---|---|
 | Player profile: Pokédex, badges, trades | `/player/<username>` (`#user-profile-link`) | `player.html` |
 | Loss analysis | `/analysis/<username>` | `analysis.html` |
-| World Tour: illustrated map, travel meter, passport (`#user-tour-link` on the main page) | `/tour/<username>` | `tour.html`, `static/tour.js`, `static/tour.css` |
+| World Tour: masters on a world map, requests, passport (`#user-tour-link` on the main page) | `/tour/<username>` | `tour.html`, `static/tour.js`, `static/tour.css` |
 
-### World Tour (`tour.py`)
+### World Tour (`masters.py`)
 
-A linear journey of real places (`tour.ITINERARY`: Seattle, Olympic National Park, Vancouver). It adds no new
-training: progress is derived from rows puzzles and battles already write.
+Twenty masters at real places on a world map (`masters.MASTERS`: 15 open, 5 hidden chess masters). It adds no new
+training: every request is counted from rows puzzles and battles already write, and only training at or after
+the player accepted the request counts.
 
 | What | How | Code |
 |---|---|---|
-| Travel points | +1 per personal-game puzzle solved with no hint (once per puzzle, retries after a wrong move are fine), +3 per Puzzle Battle won. Only training at or after the stop became active counts. Lichess battle puzzles earn through the battle win | `tour.points_since()` |
-| Start | First time the tour is opened (the main page does it silently at sign-in): Seattle is stamped and Olympic becomes active | `tour.ensure_started()` |
-| Arrival | Points reach the stop's cost: the stamp and the one-time reward (a forest catch, or partner food) are granted exactly once, because the stamp's primary key is the guard | `tour._complete_if_due()`, tables `tour_progress` / `tour_stamps` |
-| Travel | `#tour-go` / `#tour-modal-go`: opens the next stop, meter back to 0 | `tour.travel()`, `POST /api/db/users/<name>/tour/travel` |
-| State | Opening it starts the tour and completes a stop that is due | `tour.state()`, `GET /api/db/users/<name>/tour` |
-| Map | Real geography (Natural Earth land, Web Mercator) drawn as one SVG: drag, wheel and pinch zoom, `#tour-home` returns to the current stop, tap a marker for its panel. Pokédex sprites decorate habitats | `static/tour.js`, region data `static/tour/<region>.json` built by `scripts/make_tour_region.py` |
-| Toast | On the main page, `tourCheck()` after a solve or a battle win shows "+N travel point" or "You arrived" | `templates/index.html` |
-| Passport | `#tour-passport-btn`: stamps and the locked pages | `passportModal()` |
+| Requests | Two per master. Kinds: `puzzles` (distinct puzzles solved with no hint that were not solved before accepting), `firsttry` (same, first attempt), `tactic` (same, one core tactic), `battles` (won), `flawless` (won with no HP lost). A player holds at most `MAX_ACTIVE` (3); accept and drop | `masters.count()`, `accept()`, `abandon()`, tables `tour_requests` / `tour_player` |
+| Rewards | Request 1 pays partner food, request 2 a themed Pokémon the player lacks if possible. Paid once: the `completed_at IS NULL` guard in the UPDATE is the latch | `masters._settle()`, `_grant()` |
+| Seal | Both requests done: the passport seal, once (`tour_stamps` primary key) | `masters._settle()` |
+| Hidden masters | Shown as "?" with a hint until unlocked: Rozman 3 seals, Nakamura 3 flawless battle wins, Ding 10 deep-think solves, Kasparov 8 seals, Carlsen the seals of Kasparov, Ding and Nakamura plus a legendary catch (training counted from `tour_player.started_at`). The server hides a locked master's name and portrait | the `hidden` field of `masters.MASTERS`, `masters._unlock_progress()` |
+| State | Opening it starts the tour and settles whatever is due | `masters.state()`, `GET /api/db/users/<name>/tour`; `POST .../tour/requests/<key>/accept`, `.../abandon`, `.../tour/seen` |
+| Map | Natural Earth land (Web Mercator) as one SVG: drag, wheel and pinch zoom, tap a portrait for its panel, `#tour-home` shows the world. Pokédex sprites decorate | `static/tour.js`, `static/tour/world.json` built by `scripts/make_tour_region.py` |
+| Portraits | Posterized Wikimedia Commons photos; licenses and authors in `static/masters/CREDITS.json`, shown by `#tour-credits-btn` | `scripts/make_master_avatars.py` |
+| Toast | On the main page, `tourCheck()` after a solve or a battle win shows progress, a finished request or a new seal | `templates/index.html` |
+| Passport | `#tour-passport-btn`: seals and empty pages | `passportModal()` |
 
-To add a destination, add it to `ITINERARY` (name, lat, lon, cost, reward). A new region needs an entry in
-`scripts/make_tour_region.py` and its `static/tour/<region>.json`. Tests: `tests/test_tour.py`; browser scenario `world-tour`.
+To add a master, add an entry to `MASTERS` (name, place, lat, lon, two requests, food, Pokémon pool), a portrait in
+`CROP` of `scripts/make_master_avatars.py`, and its credit in `CREDITS.json`. Tests: `tests/test_masters.py`;
+browser scenario `world-tour`.
 
 ## Where the game numbers live
 

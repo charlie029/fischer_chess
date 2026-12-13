@@ -31,8 +31,10 @@ to change and release the app, see [AGENTS.md](AGENTS.md).
 - Catch Pokémon when you solve puzzles, hatch a daily egg, trade cards with other players.
 - Badges, a Pokédex with detail pop-ups, and Legendary Challenges (a short list of real-world tasks
   that a parent confirms with a PIN).
-- A World Tour: training moves you along an illustrated map of real places (Seattle, Olympic National Park,
-  Vancouver) and earns passport stamps and rewards.
+- A World Tour: masters from chess, science and art live at real places on a world map. Each gives two
+  requests that normal training completes (puzzles, first-try solves, a tactic, Puzzle Battles). Requests pay
+  partner food and Pokémon, and both together earn a passport seal. Five chess masters are hidden until you
+  earn them.
 - ChessTempo "long think" claims, also confirmed by the parent PIN.
 
 ## Setup

@@ -1121,7 +1121,7 @@ def api_db_user_legendary_throw(username):
     return _legendary_call(username, go)
 
 
-# --- World Tour (see tour.py) ---
+# --- World Tour (see masters.py) ---
 
 @app.route("/tour/<username>")
 def tour_page(username):
@@ -1130,17 +1130,17 @@ def tour_page(username):
     return render_template("tour.html", username=username)
 
 
-def _tour_call(username, fn):
-    import tour
+def _tour_call(username, fn, *args):
+    import masters
     user = db.get_user(username)
     if not user:
         return jsonify({"error": "User not found"}), 404
     conn = db.get_db()
     try:
-        out = fn(conn, user["id"])
+        out = fn(conn, user["id"], *args)
         conn.commit()
         return jsonify(out)
-    except tour.TourError as e:
+    except masters.TourError as e:
         conn.rollback()
         return jsonify({"error": str(e)}), 400
     finally:
@@ -1149,14 +1149,26 @@ def _tour_call(username, fn):
 
 @app.route("/api/db/users/<username>/tour", methods=["GET"])
 def api_db_user_tour(username):
-    import tour
-    return _tour_call(username, tour.state)
+    import masters
+    return _tour_call(username, masters.state)
 
 
-@app.route("/api/db/users/<username>/tour/travel", methods=["POST"])
-def api_db_user_tour_travel(username):
-    import tour
-    return _tour_call(username, tour.travel)
+@app.route("/api/db/users/<username>/tour/requests/<rkey>/accept", methods=["POST"])
+def api_db_user_tour_accept(username, rkey):
+    import masters
+    return _tour_call(username, masters.accept, rkey)
+
+
+@app.route("/api/db/users/<username>/tour/requests/<rkey>/abandon", methods=["POST"])
+def api_db_user_tour_abandon(username, rkey):
+    import masters
+    return _tour_call(username, masters.abandon, rkey)
+
+
+@app.route("/api/db/users/<username>/tour/seen", methods=["POST"])
+def api_db_user_tour_seen(username):
+    import masters
+    return _tour_call(username, masters.mark_seen)
 
 
 @app.route("/api/db/users/<username>/badges", methods=["GET"])

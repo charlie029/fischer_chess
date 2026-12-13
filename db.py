@@ -312,13 +312,21 @@ def init_db():
         FOREIGN KEY (quest_id) REFERENCES legendary_quests(id)
     )""")
 
-    # World Tour (see tour.py): where each player is on the journey, and the stamps they earned.
-    # tour_stamps' primary key is what makes a stop's reward happen exactly once.
-    conn.execute("""CREATE TABLE IF NOT EXISTS tour_progress (
+    # World Tour (see masters.py): when a player started, the requests they accepted and the seals
+    # they earned. tour_requests.completed_at and tour_stamps' primary key make each reward happen once.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_player (
         user_id INTEGER PRIMARY KEY,
-        stop_index INTEGER NOT NULL,
-        activated_at TEXT NOT NULL,               -- only training from this moment counts
+        started_at TEXT NOT NULL,                 -- hidden masters count training from this moment
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_requests (
+        user_id INTEGER NOT NULL,
+        request_key TEXT NOT NULL,                -- "<master>:<index>"
+        accepted_at TEXT NOT NULL,                -- only training from this moment counts
         completed_at TEXT,
+        reward TEXT,
+        seen INTEGER NOT NULL DEFAULT 0,          -- the player has seen the reward screen
+        PRIMARY KEY (user_id, request_key),
         FOREIGN KEY (user_id) REFERENCES users(id)
     )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS tour_stamps (
@@ -421,7 +429,7 @@ def delete_user(username):
                      (user["id"], user["id"]))
         conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
         for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food",
-                  "player_ratings", "rating_history", "tour_progress", "tour_stamps"):
+                  "player_ratings", "rating_history", "tour_player", "tour_requests", "tour_stamps"):
             conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))
