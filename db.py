@@ -312,6 +312,43 @@ def init_db():
         FOREIGN KEY (quest_id) REFERENCES legendary_quests(id)
     )""")
 
+    # World Tour (see masters.py): when a player started, the requests they accepted and the seals
+    # they earned. tour_requests.completed_at and tour_stamps' primary key make each reward happen once.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_player (
+        user_id INTEGER PRIMARY KEY,
+        started_at TEXT NOT NULL,                 -- hidden masters count training from this moment
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_requests (
+        user_id INTEGER NOT NULL,
+        request_key TEXT NOT NULL,                -- "<master>:<index>"
+        accepted_at TEXT NOT NULL,                -- only training from this moment counts
+        completed_at TEXT,
+        reward TEXT,
+        seen INTEGER NOT NULL DEFAULT 0,          -- the player has seen the reward screen
+        PRIMARY KEY (user_id, request_key),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    # Homework requests: the player says they did a session of homework, a parent confirms with the PIN.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_homework (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        request_key TEXT NOT NULL,
+        day TEXT NOT NULL,                        -- the family's local ISO week of the claim (2026-W50): one claim a week per request
+        claimed_at TEXT NOT NULL,
+        confirmed_at TEXT,
+        declined_at TEXT,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_stamps (
+        user_id INTEGER NOT NULL,
+        stop_key TEXT NOT NULL,
+        earned_at TEXT NOT NULL,
+        reward TEXT,
+        PRIMARY KEY (user_id, stop_key),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+
     # Migration: add lichess_username to users table
     user_cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
     if "lichess_username" not in user_cols:
@@ -403,7 +440,7 @@ def delete_user(username):
                      (user["id"], user["id"]))
         conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
         for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food",
-                  "player_ratings", "rating_history"):
+                  "player_ratings", "rating_history", "tour_player", "tour_requests", "tour_stamps", "tour_homework"):
             conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))

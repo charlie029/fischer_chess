@@ -224,6 +224,9 @@
   #promo-picker { position:absolute; z-index:20; display:flex; flex-direction:column; background:#f4efd8; border-radius:6px; box-shadow:0 4px 18px #000a; overflow:hidden; }
   #promo-picker button { border:0; padding:0; background-color:#f4efd8; background-size:90%; background-repeat:no-repeat; background-position:center; cursor:pointer; border-radius:0; }
   #promo-picker button:hover, #promo-picker button:focus { background-color:#ffd96b; }
+  /* ---- World Tour (masters.py): a toast when training moves the journey forward ---- */
+  #tour-toast { position:fixed; right:16px; bottom:16px; z-index:50; background:#12151d; border:1px solid #4cc38a; border-radius:12px; padding:10px 16px; max-width:320px; box-shadow:0 6px 20px #0008; display:none; font-size:.9em; }
+  #tour-toast.on { display:block; } #tour-toast a { color:#f5b83d; font-weight:bold; }
   /* ---- Legendary Challenge (legendary.py): the checklist lives on the profile page; here is a one-line link ---- */
   #legend-card { display:none; max-width:900px; margin:0 auto 12px; background:#16213e; border:2px solid #ffd700; border-radius:10px; padding:8px 14px; font-size:.9em; }
   body[data-tab="battle"] #legend-card.on { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
@@ -394,6 +397,7 @@
       <div id="egg-widget" role="status" style="margin-top:6px;font-size:.85em;color:#ccc;"></div>
       <div id="partner-card" role="region" aria-label="Partner Pokémon"></div>
       <a href="#" id="user-profile-link" style="margin-left:12px;color:#8bb4f0;">My Profile</a>
+      <a href="#" id="user-tour-link" style="margin-left:12px;color:#f5b83d;">🗺️ World Tour</a>
       <button id="sign-off-btn" style="margin-left:12px;background:#333;padding:4px 12px;font-size:.85em;">Sign Off</button>
     </div>
     <div id="user-select-panel">
@@ -463,6 +467,7 @@
   </div>
   <!-- Puzzle Battle: your fighter, puzzle filters and the start button -->
   <div id="legend-card" role="region" aria-label="Legendary Challenge"></div>
+  <div id="tour-toast" role="status"></div>
   <div id="battle-panel" role="region" aria-labelledby="battle-modal-title">
     <h3 id="battle-modal-title" style="color:#e94560;margin-bottom:4px;">⚔️ Puzzle Battle</h3>
     <div id="battle-record" style="color:#888;font-size:.85em;margin-bottom:10px;"></div>
@@ -1270,6 +1275,7 @@ async function loadUserPuzzles() {
   loadEggStatus();
   loadBattle();
   loadPartner();
+  tourCheck(true);   // set the World Tour baseline so only later progress shows a toast
 }
 
 async function setPuzzleStatus(puzzleId, status, attempt) {
@@ -1291,6 +1297,35 @@ async function setPuzzleStatus(puzzleId, status, attempt) {
       showBadgeNotification(b);
     });
   }
+  if (status === 'solved_first_try' || status === 'solved_retry') tourCheck();
+}
+
+// ---- World Tour (masters.py): the server counts the progress; this only tells the player when it moves ----
+let tourLast = null, tourToastTimer = null;
+async function tourCheck(silent) {
+  if (!activeProfile) return;
+  try {
+    const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/tour`);
+    if (!r.ok) return;
+    const t = await r.json();
+    const now = {};
+    for (const m of t.masters) for (const q of (m.requests || [])) if (q.state !== 'available') now[q.key] = {have: q.have, done: q.state === 'done', who: m.name, label: q.label, need: q.need};
+    const was = tourLast;
+    tourLast = {reqs: now, seals: t.seals};
+    if (silent || !was) return;
+    const link = `<a href="/tour/${encodeURIComponent(activeProfile)}">Open the map</a>`;
+    let msg = null;
+    const finished = Object.entries(now).find(([k, q]) => q.done && !(was.reqs[k] && was.reqs[k].done));
+    const moved = Object.entries(now).find(([k, q]) => !q.done && was.reqs[k] && q.have > was.reqs[k].have);
+    if (t.seals > was.seals) msg = `🛂 <b>New passport seal!</b> ${link}`;
+    else if (finished) msg = `🎉 <b>${bEsc(finished[1].who)}: request complete!</b> ${link}`;
+    else if (moved) msg = `🗺️ <b>${bEsc(moved[1].who)}</b> · ${bEsc(moved[1].label)} ${moved[1].have} / ${moved[1].need}`;
+    if (!msg) return;
+    const el = document.getElementById('tour-toast');
+    el.innerHTML = msg; el.classList.add('on');
+    clearTimeout(tourToastTimer);
+    tourToastTimer = setTimeout(() => el.classList.remove('on'), 5000);
+  } catch (e) { /* the tour is optional: never get in the way of training */ }
 }
 
 // --- Partner Pokémon --------------------------------------------------------------
@@ -1979,6 +2014,7 @@ function updateBattle(b) {
   const prev = btShown && btShown.id === b.id && activeTab === 'battle' ? {me: btShown.me, foe: btShown.foe} : null;
   battleState = b;
   if (b.status !== 'active') refreshLegend();   // a flawless win may have ticked the challenge's automatic task
+  if (b.status === 'won') tourCheck();
   ratingChat((b.last || {}).rating, b.player_rating);
   if (b.status === 'active') {
     renderBattleHud({from: prev});
@@ -2998,6 +3034,7 @@ function loginUser(username) {
   document.getElementById('user-logged-in').style.display = '';
   document.getElementById('current-user-name').textContent = username;
   document.getElementById('user-profile-link').href = '/player/' + username;
+  document.getElementById('user-tour-link').href = '/tour/' + encodeURIComponent(username);
   document.getElementById('tabs').style.display = 'flex';
   activeTab = 'puzzles'; document.body.dataset.tab = 'puzzles';
   document.getElementById('tab-puzzles').setAttribute('aria-selected', 'true');
@@ -3008,6 +3045,7 @@ function loginUser(username) {
 
 function signOff() {
   activeProfile = null;
+  tourLast = null;
   localStorage.removeItem('fischer_user');
   battleState = null;
   activeTab = 'puzzles'; document.body.dataset.tab = 'puzzles';

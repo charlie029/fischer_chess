@@ -89,6 +89,30 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 |---|---|---|
 | Player profile: Pokédex, badges, trades | `/player/<username>` (`#user-profile-link`) | `player.html` |
 | Loss analysis | `/analysis/<username>` | `analysis.html` |
+| World Tour: masters on a world map, requests, passport (`#user-tour-link` on the main page) | `/tour/<username>` | `tour.html`, `static/tour.js`, `static/tour.css` |
+
+### World Tour (`masters.py`)
+
+38 stops at real places on a world map (`masters.MASTERS`: 33 open, 5 hidden chess masters). 30 are people, 8 are places of interest (Giza, Taj Mahal, Machu Picchu, Great Wall, Sydney Opera House, Eiffel Tower, Colosseum, Christ the Redeemer). Each has a story and a "Did you know?" line (`masters.ABOUT`). It adds no new
+training: every request is counted from rows puzzles and battles already write, and only training at or after
+the player accepted the request counts.
+
+| What | How | Code |
+|---|---|---|
+| Requests | Two per master (`masters.MASTERS`). The roster uses five kinds: `filter` (distinct Lichess puzzles solved with no hint, matching a battle-page filter: `min_elo`, `phase`, `endgame`, `source`, `goal`, `opening`, `core`; own-game puzzles never count), `fast` (first-try solves under N seconds), `streak` (best run of first-try solves in a row since accepting, so a mistake never takes progress away) and `analyze` (games imported and analyzed since accepting, from `game_analyses`). `homework` (math or French, "Finish this week's math homework": the player taps "This week's homework is done", one report a week per request, and it counts only after a parent confirms with the PIN, `FISCHER_PARENT_PIN`; table `tour_homework`, routes `POST .../tour/requests/<key>/homework` and `.../tour/homework/<id>/confirm|decline`, `masters.claim_homework()` / `resolve_homework()`). The older kinds (`puzzles`, `firsttry`, `tactic`, `battles`, `flawless`, `days`, `deep`, `mix`) still count but no master uses them. Only training after accepting counts. A player holds at most `MAX_ACTIVE` (3); accept and drop | `masters.count()`, `_solved_puzzles()`, `accept()`, `abandon()`, `label()`, tables `tour_requests` / `tour_player` |
+| Rewards | One prize per master, paid with the seal by the second request; the first pays nothing. The prize type cycles through the roster (`masters._PRIZES`): a themed Pokémon the player lacks if possible (`catch`), a pack of partner foods (`foods`), a rare Pokémon (`rare`) or two themed Pokémon (`double`). Paid once: the `completed_at IS NULL` guard in the UPDATE is the latch | `masters._settle()`, `_reward_spec()`, `_grant()` |
+| Seal | Both requests done: the passport seal, once (`tour_stamps` primary key) | `masters._settle()` |
+| Hidden masters | Shown as "?" with a hint until unlocked: Rozman 3 seals, Nakamura 3 flawless battle wins, Ding 10 deep-think solves, Kasparov 8 seals, Carlsen the seals of Kasparov, Ding and Nakamura plus a legendary catch (training counted from `tour_player.started_at`). The server hides a locked master's name and portrait | the `hidden` field of `masters.MASTERS`, `masters._unlock_progress()` |
+| State | Opening it starts the tour and settles whatever is due | `masters.state()`, `GET /api/db/users/<name>/tour`; `POST .../tour/requests/<key>/accept`, `.../abandon`, `.../tour/seen` |
+| Map | Natural Earth land (Web Mercator) as one SVG: drag, wheel and pinch zoom, tap a portrait for its panel, `#tour-home` shows the world. Pokédex sprites decorate | `static/tour.js`, `static/tour/world.json` built by `scripts/make_tour_region.py` |
+| Portraits | Posterized Wikimedia Commons photos; licenses and authors in `static/masters/CREDITS.json`, shown by `#tour-credits-btn` | `scripts/make_master_avatars.py` |
+| Partner on the map | The player's active partner Pokémon (animated sprite) stands beside a stop, bobs, and hops along an arc to any stop the player picks. It starts where it last stood (`localStorage` `tour-partner-at-<user>`), else at the latest seal, an active request, or Fischer. No partner: a hint to pick one. Honors reduced motion | `masters.state()["partner"]`, `drawPartner()`, `movePartnerTo()` in `static/tour.js`, `.pp-*` in `static/tour.css` |
+| Toast | On the main page, `tourCheck()` after a solve or a battle win shows progress, a finished request or a new seal | `templates/index.html` |
+| Passport | `#tour-passport-btn`: seals and empty pages | `passportModal()` |
+
+To add a master, add an entry to `MASTERS` (name, place, lat, lon, two requests, food, Pokémon pool, and a story in `ABOUT`), a portrait in
+`CROP` of `scripts/make_master_avatars.py`, and its credit in `CREDITS.json`. Tests: `tests/test_masters.py`;
+browser scenario `world-tour`.
 
 ## Where the game numbers live
 
