@@ -144,7 +144,7 @@ class ConfigTest(unittest.TestCase):
     def test_roster_shape(self):
         keys = [m["key"] for m in masters.MASTERS]
         self.assertEqual(len(keys), len(set(keys)))
-        self.assertEqual((len(keys), sum(1 for m in masters.MASTERS if m["hidden"])), (38, 5))
+        self.assertEqual((len(keys), sum(1 for m in masters.MASTERS if m["hidden"])), (38, 23))
 
     def test_every_master_is_well_formed(self):
         credits = json.load(open(os.path.join(ROOT, "static", "masters", "CREDITS.json")))
@@ -174,7 +174,7 @@ class StartAndMaskTest(Base):
         s = self.start()
         self.assertEqual((len(s["masters"]), s["seals"], s["active"]), (38, 0, 0))
         hidden = [m for m in s["masters"] if m["hidden"]]
-        self.assertEqual(len(hidden), 5)
+        self.assertEqual(len(hidden), 23)
         for m in hidden:
             self.assertEqual((m["status"], m["name"]), ("locked", "???"))
             self.assertTrue(m["key"].startswith("secret"))
@@ -534,7 +534,7 @@ class SpeedStreakAnalyzeTest(Base):
 
 class HomeworkTest(Base):
     """Homework is reported by the player and confirmed by a parent, once a week per request."""
-    RK = "einstein:1"          # finish this week's math homework
+    RK = "kjohnson:1"          # finish this week's math homework
 
     def claim(self, today, now=T2, rk=None):
         out = masters.claim_homework(self.conn, self.uid, rk or self.RK, now, today=today)
@@ -565,7 +565,7 @@ class HomeworkTest(Base):
         self.assertEqual((r["state"], s["homework_waiting"]), ("done", []))
 
     def test_one_report_a_week_and_a_new_week_opens_it_again(self):
-        masters._BY_KEY["einstein"]["requests"][1] = masters.HOMEWORK(3, "math")     # a 3-week request, put back below
+        masters._BY_KEY["kjohnson"]["requests"][1] = masters.HOMEWORK(3, "math")     # a 3-week request, put back below
         try:
             self.accept(self.RK)
             self.claim(DAY1)
@@ -576,7 +576,7 @@ class HomeworkTest(Base):
                 self.claim(DAY1)                                    # confirmed this week: not again
             self.claim(DAY2)                                        # next week
         finally:
-            masters._BY_KEY["einstein"]["requests"][1] = masters.HOMEWORK(1, "math")
+            masters._BY_KEY["kjohnson"]["requests"][1] = masters.HOMEWORK(1, "math")
 
     def test_a_declined_claim_can_be_sent_again_the_same_week(self):
         self.accept(self.RK)
@@ -606,16 +606,16 @@ class HomeworkTest(Base):
             self.claim(DAY1, rk="fischer:0")       # not a homework request
 
     def test_finishing_both_requests_pays_the_prize_and_the_seal(self):
-        self.accept("einstein:0")                  # streak 5
+        self.accept("kjohnson:0")                  # streak 4
         self.accept(self.RK)
         self.claim(DAY1)
         s = self.resolve(self.claim_id())
         self.assertEqual(self.req(s, self.RK)["state"], "done")
         self.assertEqual(s["seals"], 0)
-        for i in range(5):
+        for i in range(4):
             self.lpuzzle(at=f"2026-12-12 13:0{i}:00")
         s = self.state()
-        self.assertEqual((s["seals"], self.master(s, "einstein")["status"]), (1, "sealed"))
+        self.assertEqual((s["seals"], self.master(s, "kjohnson")["status"]), (1, "sealed"))
 
     def test_other_players_cannot_resolve_my_claim(self):
         self.accept(self.RK)
@@ -675,6 +675,63 @@ class PrizeTest(Base):
         ids = [p["id"] for p in r["pokemon"]]
         self.assertEqual((r["type"], len(set(ids)), self.catches(), self.food()), ("catches", 2, 2, 0))
         self.assertTrue(all(p in masters._BY_KEY["cleopatra"]["pool"] for p in ids))
+
+
+class RatingTierTest(Base):
+    """Some stops stay hidden until the player's Puzzle Battle rating reaches a tier (1900, 2000, 2100)."""
+
+    def rate(self, rating, history=None):
+        self.conn.execute("INSERT OR REPLACE INTO player_ratings (user_id, rating, rd, updated_at) VALUES (?, ?, 50, ?)",
+                          (self.uid, rating, T0))
+        for i, after in enumerate(history or ()):
+            self.conn.execute("INSERT INTO rating_history (user_id, puzzle_id, lichess_id, battle_id, puzzle_rating, score, "
+                              "rating_before, rating_after, rd_after, created_at) VALUES (?, ?, ?, 1, 1800, 1, 1500, ?, 50, ?)",
+                              (self.uid, i + 1, f"x{i}", after, T0))
+        self.conn.commit()
+
+    def keys(self, s):
+        return {m["key"] for m in s["masters"]}
+
+    def test_tiers_are_1900_2000_2100_and_cover_only_real_stops(self):
+        self.assertEqual(sorted(masters.RATING_TIERS), [1900, 2000, 2100])
+        for need, keys in masters.RATING_TIERS.items():
+            for k in keys:
+                self.assertEqual(masters._BY_KEY[k]["hidden"]["n"], need)
+
+    def test_a_low_rating_hides_every_tier_with_a_progress_hint(self):
+        self.rate(1761)
+        s = self.state()
+        self.assertFalse({"morphy", "einstein", "giza"} & self.keys(s))
+        locked = [m for m in s["masters"] if m["status"] == "locked" and m["hint"].startswith("Reach a Puzzle Battle rating")]
+        self.assertEqual(len(locked), 18)
+        self.assertEqual({(m["have"], m["need"]) for m in locked}, {(1761, 1900), (1761, 2000), (1761, 2100)})
+        self.assertNotIn("einstein", json.dumps(locked).lower())
+
+    def test_a_tier_opens_at_its_rating_and_not_before(self):
+        self.rate(1899)
+        self.assertNotIn("morphy", self.keys(self.state()))
+        self.rate(1900)
+        s = self.state()
+        self.assertTrue({"morphy", "euwe", "polgar", "lasker", "alekhine"} <= self.keys(s))
+        self.assertNotIn("einstein", self.keys(s))
+        self.rate(2100)
+        self.assertTrue({"einstein", "giza"} <= self.keys(self.state()))
+
+    def test_the_best_rating_counts_so_a_stop_never_hides_again(self):
+        self.rate(1850, history=[1700, 1960, 1850])
+        self.assertIn("morphy", self.keys(self.state()))
+
+    def test_a_locked_stop_cannot_be_accepted(self):
+        self.rate(1800)
+        with self.assertRaises(TourError):
+            self.accept("morphy:0")
+        self.rate(1950)
+        self.accept("morphy:0")
+
+    def test_other_players_ratings_do_not_count(self):
+        self.conn.execute("INSERT INTO player_ratings (user_id, rating, rd, updated_at) VALUES (?, 2300, 50, ?)", (self.other, T0))
+        self.conn.commit()
+        self.assertNotIn("morphy", self.keys(self.state()))
 
 
 class HiddenTest(Base):
@@ -743,8 +800,8 @@ class CleanupTest(Base):
         self.start()
         self.accept("fischer:0")
         self.seal("tal")
-        self.accept("einstein:1")
-        masters.claim_homework(self.conn, self.uid, "einstein:1", T2, today=DAY1)
+        self.accept("kjohnson:1")
+        masters.claim_homework(self.conn, self.uid, "kjohnson:1", T2, today=DAY1)
         self.conn.commit()
         db.delete_user("bobby")
         c = db.get_db()
