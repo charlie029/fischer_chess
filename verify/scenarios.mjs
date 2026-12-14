@@ -658,8 +658,13 @@ scenario('legendary-flow', 'Legendary Challenge: banner + link on the main page,
 // throwaway database (never the real one), then drives the world map: markers, hidden masters,
 // accepting a request, the reward screen paying once, the seal, the passport and the credits.
 const RESET_TOUR = PY_HEAD + `
-for t in ("tour_player", "tour_requests", "tour_stamps", "tour_homework"):
+for t in ("tour_player", "tour_requests", "tour_stamps", "tour_homework", "rating_history"):
     c.execute("DELETE FROM %s WHERE user_id = ?" % t, (uid,))
+c.execute("INSERT OR REPLACE INTO player_ratings (user_id, rating, rd, updated_at) VALUES (?, 1500, 50, datetime('now'))", (uid,))   # below every rating tier
+c.commit()
+`;
+const PLANT_RATING = PY_HEAD + `
+c.execute("INSERT OR REPLACE INTO player_ratings (user_id, rating, rd, updated_at) VALUES (?, 2300, 50, datetime('now'))", (uid,))
 c.commit()
 `;
 const PLANT_LICHESS = PY_HEAD + `
@@ -691,7 +696,7 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   await page.goto(`${BASE}/tour/${user}`);
   await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]').length === 38, null, { timeout: 10000 })
     .catch(() => { throw new Fail('the map did not show its 38 stops'); });
-  check(await page.locator('#tour-map [data-key] image').count() === 33, 'the 33 open stops should show a portrait, the five hidden ones a question mark');
+  check(await page.locator('#tour-map [data-key] image').count() === 15, 'the 15 open stops should show a portrait, the 23 hidden ones a question mark');
   let panel = await page.locator('#tour-panel').innerText();
   check(/Your tour/.test(panel) && /0 of 38 seals/.test(panel), `the panel says "${panel.slice(0, 120)}"`);
   shots.push(await shot(page, 'tour-world'));
@@ -703,6 +708,17 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   check(/Solve 3 puzzles rated 1900\+/.test(panel) && /master vs master games/.test(panel), `Fischer's requests are missing: "${panel.slice(0, 200)}"`);
   check(/Did you know/.test(panel) && /Solve 3 puzzles rated 1900\+/.test(panel), `Fischer's story or fun fact is missing: \"${panel.slice(0, 300)}\"`);
   shots.push(await shot(page, 'tour-master'));
+
+  // Rating-gated stops show only a hint until the Puzzle Battle rating reaches their tier; then they appear.
+  await page.locator('#tour-map [data-key="secret20"]').click();
+  await page.waitForFunction(() => /hidden master/i.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
+  panel = await page.locator('#tour-panel').innerText();
+  check(/Puzzle Battle rating of 1900/.test(panel) && !/Morphy/.test(panel), `a rating-locked stop should only show its hint: "${panel.slice(0, 200)}"`);
+  shots.push(await shot(page, 'tour-rating-locked'));
+  py(PLANT_RATING);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key] image').length === 33, null, { timeout: 10000 })
+    .catch(() => { throw new Fail('a Puzzle Battle rating of 2300 should open every rating tier (33 portraits)'); });
 
   // A place of interest is a stop like any master.
   await page.locator('#tour-map [data-key="giza"]').click();
@@ -784,6 +800,7 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
 
 scenario('tour-homework', 'World Tour: a homework request is reported by the player and counts only after a parent confirms with the PIN', async page => {
   py(RESET_TOUR);
+  py(PLANT_RATING);     // Einstein is in the 2000 rating tier
   const user = env.VERIFY_BATTLE_USER;
   await signIn(page);
   await pickUser(page, user);

@@ -93,7 +93,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 
 ### World Tour (`masters.py`)
 
-38 stops at real places on a world map (`masters.MASTERS`: 33 open, 5 hidden chess masters). 30 are people, 8 are places of interest (Giza, Taj Mahal, Machu Picchu, Great Wall, Sydney Opera House, Eiffel Tower, Colosseum, Christ the Redeemer). Each has a story and a "Did you know?" line (`masters.ABOUT`). It adds no new
+38 stops at real places on a world map (`masters.MASTERS`: 15 open from the start, 5 hidden chess masters, 18 opened by Puzzle Battle rating). 30 are people, 8 are places of interest (Giza, Taj Mahal, Machu Picchu, Great Wall, Sydney Opera House, Eiffel Tower, Colosseum, Christ the Redeemer). Each has a story and a "Did you know?" line (`masters.ABOUT`). It adds no new
 training: every request is counted from rows puzzles and battles already write, and only training at or after
 the player accepted the request counts.
 
@@ -103,6 +103,7 @@ the player accepted the request counts.
 | Rewards | One prize per master, paid with the seal by the second request; the first pays nothing. The prize type cycles through the roster (`masters._PRIZES`): a themed Pokémon the player lacks if possible (`catch`), a pack of partner foods (`foods`), a rare Pokémon (`rare`) or two themed Pokémon (`double`). Paid once: the `completed_at IS NULL` guard in the UPDATE is the latch | `masters._settle()`, `_reward_spec()`, `_grant()` |
 | Seal | Both requests done: the passport seal, once (`tour_stamps` primary key) | `masters._settle()` |
 | Hidden masters | Shown as "?" with a hint until unlocked: Rozman 3 seals, Nakamura 3 flawless battle wins, Ding 10 deep-think solves, Kasparov 8 seals, Carlsen the seals of Kasparov, Ding and Nakamura plus a legendary catch (training counted from `tour_player.started_at`). The server hides a locked master's name and portrait | the `hidden` field of `masters.MASTERS`, `masters._unlock_progress()` |
+| Rating-gated stops | 18 stops stay hidden ("?" with a hint and a progress bar) until the player's best Puzzle Battle rating reaches a tier: 1900 (Morphy, Euwe, Polgár, Lasker, Alekhine), 2000 (Einstein, Gandhi, Mozart, Earhart, Lovelace), 2100 (the 8 places). The best rating ever counts (`player_ratings` and `rating_history`), so a stop never hides again | `masters.RATING_TIERS`, `_best_rating()`, hidden kind `rating` in `_unlock_progress()` |
 | State | Opening it starts the tour and settles whatever is due | `masters.state()`, `GET /api/db/users/<name>/tour`; `POST .../tour/requests/<key>/accept`, `.../abandon`, `.../tour/seen` |
 | Map | Natural Earth land (Web Mercator) as one SVG: drag, wheel and pinch zoom, tap a portrait for its panel, `#tour-home` shows the world. Pokédex sprites decorate | `static/tour.js`, `static/tour/world.json` built by `scripts/make_tour_region.py` |
 | Portraits | Posterized Wikimedia Commons photos; licenses and authors in `static/masters/CREDITS.json`, shown by `#tour-credits-btn` | `scripts/make_master_avatars.py` |

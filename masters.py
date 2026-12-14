@@ -14,7 +14,8 @@ master's passport seal (tour_stamps' primary key is its guard). A master gives e
 second request pays it, together with the seal. The first request pays nothing.
 
 Some masters are hidden. They show as a "?" on the map with a hint until the player's own training
-unlocks them (the `hidden` field). Unlock conditions only ever grow, so they are computed, not stored.
+unlocks them (the `hidden` field): seals, flawless wins, deep thinking, or a Puzzle Battle rating tier
+(RATING_TIERS). Unlock conditions only ever grow, so they are computed, not stored.
 """
 
 import json
@@ -318,9 +319,21 @@ for _mm in MASTERS:
 
 # Each master's single prize, cycled so the tour is not 38 of the same thing: a themed Pokémon most of the
 # time, sometimes a pack of partner food, a rare Pokémon, or two themed Pokémon.
+# Some stops stay hidden until the player's Puzzle Battle rating reaches a tier, so the map opens up step by
+# step. The best rating ever reached counts (see _best_rating), so a stop never hides again. The tiers rise by 100.
+RATING_TIERS = {
+    1900: ["morphy", "euwe", "polgar", "lasker", "alekhine"],
+    2000: ["einstein", "gandhi", "mozart", "earhart", "lovelace"],
+    2100: ["giza", "tajmahal", "machupicchu", "greatwall", "sydney", "eiffel", "colosseum", "christ"],
+}
 _PRIZES = ["catch", "foods", "catch", "rare", "catch", "double"]
 for _i, _mm in enumerate(MASTERS):
     _mm["prize"] = _PRIZES[_i % len(_PRIZES)]
+for _need, _keys in RATING_TIERS.items():
+    for _k in _keys:
+        _next = next(m for m in MASTERS if m["key"] == _k)
+        assert _next["hidden"] is None, _k
+        _next["hidden"] = {"kind": "rating", "n": _need, "hint": f"Reach a Puzzle Battle rating of {_need}."}
 del _mm
 
 
@@ -497,9 +510,18 @@ def _seal_keys(conn, user_id):
     return {r[0] for r in conn.execute("SELECT stop_key FROM tour_stamps WHERE user_id = ?", (user_id,))}
 
 
+def _best_rating(conn, user_id):
+    """The highest Puzzle Battle rating the player has had, so an unlocked stop never hides again."""
+    cur = conn.execute("SELECT rating FROM player_ratings WHERE user_id = ?", (user_id,)).fetchone()
+    top = conn.execute("SELECT MAX(rating_after) FROM rating_history WHERE user_id = ?", (user_id,)).fetchone()[0]
+    return round(max(cur[0] if cur else 0, top or 0))
+
+
 def _unlock_progress(conn, user_id, rule, started, seals):
     """(have, need) toward a hidden master's unlock."""
     kind, need = rule["kind"], rule["n"]
+    if kind == "rating":
+        return min(need, _best_rating(conn, user_id)), need
     if kind == "seals":
         return len(seals), need
     if kind == "flawless":
