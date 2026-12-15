@@ -30,7 +30,7 @@ from pokedex import LEGENDARY, NAMES, RARE, local_today, sprite
 MAX_ACTIVE = 3
 _FMT = "%Y-%m-%d %H:%M:%S"    # SQLite CURRENT_TIMESTAMP format, so times compare as text
 
-KINDS = {"puzzles", "firsttry", "tactic", "battles", "flawless", "days", "deep", "mix", "filter", "fast", "streak", "analyze", "homework"}
+KINDS = {"puzzles", "firsttry", "tactic", "battles", "flawless", "days", "deep", "mix", "filter", "fast", "streak", "import", "homework"}
 REWARD_TYPES = {"catch", "foods", "rare", "double"}
 
 
@@ -58,9 +58,9 @@ def HOMEWORK(n, subject):
     return _req("homework", n, subject=subject)
 
 
-def ANALYZE(n):
-    """Import n games and analyze them."""
-    return _req("analyze", n)
+def IMPORT_GAMES(n):
+    """Import n new games (Chess.com or a PGN). No analysis needed."""
+    return _req("import", n)
 
 
 def _m(key, name, field, place, lat, lon, fact, say, requests, pool, food, hidden=None):
@@ -93,11 +93,11 @@ MASTERS = [
        [69, 70, 43, 102], ("pin", "medium")),
     _m("cleopatra", "Cleopatra", "Queen of Egypt", "Alexandria, Egypt", 31.2001, 29.9187,
        "Cleopatra ruled Egypt from Alexandria. She was a clever leader who spoke many languages.",
-       "A good ruler never stops learning.", [ANALYZE(1), F(4, phase="opening")],
+       "A good ruler never stops learning.", [IMPORT_GAMES(1), F(4, phase="opening")],
        [27, 50, 104, 105], ("general", "small")),
     _m("mandela", "Nelson Mandela", "Peacemaker", "Mvezo, South Africa", -31.9565, 28.3988,
        "Nelson Mandela was born in the village of Mvezo in 1918. He worked for fairness for everyone and became South Africa's president.",
-       "Keep going, even when it is hard.", [STREAK(3), ANALYZE(2)],
+       "Keep going, even when it is hard.", [STREAK(3), IMPORT_GAMES(2)],
        [111, 128, 115, 84], ("general", "small")),
     _m("ramanujan", "Srinivasa Ramanujan", "Mathematician", "Erode, India", 11.3410, 77.7172,
        "Srinivasa Ramanujan was born in Erode in 1887. He taught himself and found amazing patterns in numbers.",
@@ -113,7 +113,7 @@ MASTERS = [
        [132, 137, 133, 122], ("fork", "medium")),
     _m("curie", "Marie Curie", "Scientist", "Warsaw, Poland", 52.2297, 21.0122,
        "Marie Curie was born in Warsaw. She was the first person to win Nobel Prizes in two different sciences.",
-       "Careful work, one step at a time.", [HOMEWORK(1, "french"), ANALYZE(2)],
+       "Careful work, one step at a time.", [HOMEWORK(1, "french"), IMPORT_GAMES(2)],
        [25, 100, 81, 125], ("general", "medium")),
     _m("kjohnson", "Katherine Johnson", "Mathematician at NASA", "White Sulphur Springs, USA", 37.7940, -80.2979,
        "Katherine Johnson grew up in West Virginia. She did the math for NASA's first trips to space.",
@@ -121,7 +121,7 @@ MASTERS = [
        [12, 16, 21, 17], ("general", "small")),
     _m("kahlo", "Frida Kahlo", "Painter", "Coyoacán, Mexico", 19.3467, -99.1617,
        "Frida Kahlo was born and lived in Coyoacán, in Mexico City. She painted bold, colorful self-portraits.",
-       "Find the piece with nowhere to go.", [F(3, core="trapped"), ANALYZE(1)],
+       "Find the piece with nowhere to go.", [F(3, core="trapped"), IMPORT_GAMES(1)],
        [46, 43, 102, 114], ("trapped", "small")),
     _m("santos", "Alberto Santos-Dumont", "Aviator", "Palmira, Brazil", -21.4586, -43.5469,
        "Alberto Santos-Dumont was born in Brazil in 1873. He built airships and flew one of the first airplanes in Paris.",
@@ -134,7 +134,7 @@ MASTERS = [
     # Hidden chess masters: they unlock from the player's own training (the `hidden` field).
     _m("rozman", "Levy Rozman", "Chess teacher", "Brooklyn, USA", 40.6782, -73.9442,
        "Levy Rozman, known as GothamChess, teaches chess to millions of people online from New York City.",
-       "Welcome to the club. Let us train.", [F(4, core="hanging"), ANALYZE(2)],
+       "Welcome to the club. Let us train.", [F(4, core="hanging"), IMPORT_GAMES(2)],
        [39, 52, 108, 143], ("hanging", "medium"),
        hidden={"kind": "seals", "n": 3, "hint": "Earn 3 passport seals."}),
     _m("nakamura", "Hikaru Nakamura", "Chess", "Hirakata, Japan", 34.8143, 135.6495,
@@ -174,7 +174,7 @@ MASTERS = [
        [124, 35, 36, 39], ("fork", "medium")),
     _m("lasker", "Emanuel Lasker", "Chess", "Barlinek, Poland", 52.9906, 15.1957,
        "Emanuel Lasker was born in a small town then called Berlinchen. He was world champion for 27 years, longer than anyone.",
-       "Fight for every game.", [F(4, source="master"), ANALYZE(2)],
+       "Fight for every game.", [F(4, source="master"), IMPORT_GAMES(2)],
        [143, 131, 138, 140], ("general", "medium")),
     _m("alekhine", "Alexander Alekhine", "Chess", "Moscow, Russia", 55.7558, 37.6173,
        "Alexander Alekhine was born in Moscow. He won the world title in 1927 and could play chess without looking at a board.",
@@ -186,7 +186,7 @@ MASTERS = [
        [81, 82, 100, 101], ("general", "medium")),
     _m("gandhi", "Mahatma Gandhi", "Peaceful leader", "Porbandar, India", 21.6417, 69.6293,
        "Mohandas Gandhi was born in Porbandar in 1869. He led India's fight for independence without using violence.",
-       "Little steps, every day, add up.", [F(3, phase="endgame"), ANALYZE(1)],
+       "Little steps, every day, add up.", [F(3, phase="endgame"), IMPORT_GAMES(1)],
        [39, 40, 113, 108], ("general", "small")),
     _m("mozart", "Wolfgang Amadeus Mozart", "Composer", "Salzburg, Austria", 47.8095, 13.0550,
        "Mozart was born in Salzburg in 1756. He wrote his first music when he was five years old.",
@@ -203,7 +203,7 @@ MASTERS = [
     # Places of interest: the same kind of stop, but a place instead of a person.
     _m("giza", "Great Pyramid of Giza", "Wonder of the world", "Giza, Egypt", 29.9792, 31.1342,
        "The Great Pyramid of Giza was built about 4,500 years ago for the pharaoh Khufu.",
-       "Build your skill one block at a time.", [F(3, endgame="pawnEndgame"), ANALYZE(1)],
+       "Build your skill one block at a time.", [F(3, endgame="pawnEndgame"), IMPORT_GAMES(1)],
        [27, 28, 50, 51], ("general", "medium")),
     _m("tajmahal", "Taj Mahal", "Wonder of the world", "Agra, India", 27.1751, 78.0421,
        "The Taj Mahal in Agra was built of white marble by Emperor Shah Jahan, in memory of his wife.",
@@ -231,7 +231,7 @@ MASTERS = [
        [56, 57, 66, 67, 68], ("skewer", "small")),
     _m("christ", "Christ the Redeemer", "Famous statue", "Rio de Janeiro, Brazil", -22.9519, -43.2105,
        "Christ the Redeemer stands on Corcovado mountain above Rio de Janeiro. It was finished in 1931.",
-       "Stand tall, arms open, ready for anything.", [F(3, opening="Indian_Defense"), ANALYZE(2)],
+       "Stand tall, arms open, ready for anything.", [F(3, opening="Indian_Defense"), IMPORT_GAMES(2)],
        [60, 61, 62, 129], ("general", "small")),
 ]
 # Longer descriptions: (story, "Did you know?"). Shown in the panel under the short fact.
@@ -350,7 +350,7 @@ def _now(now):
 
 
 _HINTS = {"filter": "These puzzles come from Puzzle Battles. Pick the matching filters on the battle page.",
-          "analyze": "Import games from Chess.com or a PGN, then analyze them.",
+          "import": "Import new games from Chess.com or a PGN after you accept this. Games you imported before do not count.",
           "homework": "When the week's homework is done, tap the button. A parent checks it and confirms with the PIN."}
 
 
@@ -403,8 +403,8 @@ def label(req):
         return f"Solve {n} puzzle{s} on the first try in under {req['secs']} seconds each"
     if kind == "streak":
         return f"Solve {n} puzzles in a row without an error"
-    if kind == "analyze":
-        return f"Import and analyze {n} game{s}"
+    if kind == "import":
+        return f"Import {n} new game{s}"
     if kind == "homework":
         if n == 1:
             return f"Finish this week's {_SUBJECTS[req['subject']]} homework"
@@ -487,10 +487,9 @@ def count(conn, user_id, req, since, rkey=None):
             run = run + 1 if (r["correct"] and not r["hinted"] and r["attempt_no"] == 1) else 0
             best = max(best, run)
         return best
-    if kind == "analyze":
-        return conn.execute("SELECT COUNT(*) FROM game_analyses ga JOIN games g ON g.id = ga.game_id "
-                            "WHERE ga.user_id = ? AND g.created_at >= ? AND ga.analyzed_at >= ?",
-                            (user_id, since, since)).fetchone()[0]
+    if kind == "import":
+        return conn.execute("SELECT COUNT(*) FROM games WHERE user_id = ? AND created_at >= ?",
+                            (user_id, since)).fetchone()[0]
     if kind == "deep":
         return len(_solved_puzzles(conn, user_id, since, first_try=True, deep=True))
     if kind == "mix":
