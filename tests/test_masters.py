@@ -96,8 +96,9 @@ class Base(unittest.TestCase):
     def analyzed_game(self, imported=T2, analyzed=T2, uid=None):
         gid = self.conn.execute("INSERT INTO games (user_id, pgn, created_at) VALUES (?, '1. e4 e5', ?)",
                                 (uid or self.uid, imported)).lastrowid
-        self.conn.execute("INSERT INTO game_analyses (user_id, game_id, analyzed_at) VALUES (?, ?, ?)",
-                          (uid or self.uid, gid, analyzed))
+        if analyzed:    # None = imported only, never analyzed
+            self.conn.execute("INSERT INTO game_analyses (user_id, game_id, analyzed_at) VALUES (?, ?, ?)",
+                              (uid or self.uid, gid, analyzed))
         self.conn.commit()
 
     def count(self, req, since=T1):
@@ -515,12 +516,12 @@ class SpeedStreakAnalyzeTest(Base):
             self.lpuzzle(at=f"2026-12-12 10:0{i}:00")
         self.assertEqual(self.count(masters.STREAK(3)), 0)
 
-    def test_analyze_counts_games_imported_and_analyzed_after_accepting(self):
-        req = masters.ANALYZE(2)
-        self.analyzed_game(imported=T_BEFORE, analyzed=T2)    # imported before accepting
-        self.analyzed_game(imported=T2, analyzed=T2, uid=self.other)
+    def test_import_counts_games_imported_after_accepting(self):
+        req = masters.IMPORT_GAMES(2)
+        self.analyzed_game(imported=T_BEFORE, analyzed=None)    # imported before accepting
+        self.analyzed_game(imported=T2, analyzed=None, uid=self.other)
         self.assertEqual(self.count(req), 0)
-        self.analyzed_game()
+        self.analyzed_game(analyzed=None)                       # no analysis needed
         self.assertEqual(self.count(req), 1)
         self.analyzed_game()
         self.assertEqual(self.count(req), 2)
@@ -528,8 +529,8 @@ class SpeedStreakAnalyzeTest(Base):
     def test_labels(self):
         self.assertEqual(masters.label(masters.FAST(5, 15)), "Solve 5 puzzles on the first try in under 15 seconds each")
         self.assertEqual(masters.label(masters.STREAK(5)), "Solve 5 puzzles in a row without an error")
-        self.assertEqual(masters.label(masters.ANALYZE(1)), "Import and analyze 1 game")
-        self.assertEqual(masters.label(masters.ANALYZE(3)), "Import and analyze 3 games")
+        self.assertEqual(masters.label(masters.IMPORT_GAMES(1)), "Import 1 new game")
+        self.assertEqual(masters.label(masters.IMPORT_GAMES(3)), "Import 3 new games")
 
 
 class HomeworkTest(Base):
