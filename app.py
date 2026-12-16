@@ -1186,6 +1186,16 @@ def api_db_user_tour_homework_resolve(username, claim_id, action):
     return _tour_call(username, masters.resolve_homework, claim_id, action)
 
 
+@app.route("/api/db/users/<username>/tour/cash/<int:cash_id>/paid", methods=["POST"])
+def api_db_user_tour_cash_paid(username, cash_id):
+    """A parent says they paid a $1 prize, with the PIN."""
+    import masters
+    denied = _check_parent_pin((request.get_json(silent=True) or {}).get("pin"))
+    if denied:
+        return denied
+    return _tour_call(username, masters.resolve_cash, cash_id)
+
+
 @app.route("/api/db/users/<username>/tour/seen", methods=["POST"])
 def api_db_user_tour_seen(username):
     import masters

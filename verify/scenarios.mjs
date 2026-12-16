@@ -658,7 +658,7 @@ scenario('legendary-flow', 'Legendary Challenge: banner + link on the main page,
 // throwaway database (never the real one), then drives the world map: markers, hidden masters,
 // accepting a request, the reward screen paying once, the seal, the passport and the credits.
 const RESET_TOUR = PY_HEAD + `
-for t in ("tour_player", "tour_requests", "tour_stamps", "tour_homework", "rating_history"):
+for t in ("tour_player", "tour_requests", "tour_stamps", "tour_homework", "tour_cash", "rating_history"):
     c.execute("DELETE FROM %s WHERE user_id = ?" % t, (uid,))
 c.execute("INSERT OR REPLACE INTO player_ratings (user_id, rating, rd, updated_at) VALUES (?, 1500, 50, datetime('now'))", (uid,))   # below every rating tier
 c.commit()
@@ -835,6 +835,42 @@ scenario('tour-homework', 'World Tour: a homework request is reported by the pla
   check(await page.locator('#hw-pin').count() === 0, 'the parent box should go away once nothing is waiting');
   shots.push(await shot(page, 'tour-homework-confirmed'));
   return { detail: 'homework is reported, refused with a wrong PIN, finished after the right PIN', shots };
+});
+
+scenario('tour-report', 'World Tour: a real-world request is reported, confirmed with the PIN, and its $1 prize is marked paid by a parent', async page => {
+  py(RESET_TOUR);
+  py(PLANT_RATING);     // Lovelace is in the 2000 rating tier
+  const user = env.VERIFY_BATTLE_USER;     // alex: the Python request is his
+  await signIn(page);
+  await pickUser(page, user);
+  const shots = [];
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('#tour-map [data-key="lovelace"]', { timeout: 10000 });
+  for (let i = 0; i < 4; i++) await page.click('#tour-zin');
+  await page.mouse.move(400, 600); await page.mouse.down(); await page.mouse.move(600, 640, { steps: 8 }); await page.mouse.up();     // London sits west of Einstein: pan it into view
+  await page.locator('#tour-map [data-key="lovelace"]').click();
+  await page.waitForFunction(() => /Ada Lovelace/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 });
+  let panel = await page.locator('#tour-panel').innerText();
+  check(/Complete a Python program/.test(panel) && /\$1, paid by a parent/.test(panel), `Lovelace should ask alex for a Python program and show the $1 prize: "${panel.slice(0, 300)}"`);
+  await page.click('[data-accept="lovelace:1"]');
+  await page.waitForSelector('[data-hw="lovelace:1"]', { timeout: 5000 }).catch(() => { throw new Fail('an accepted real-world request should offer the "I did it" button'); });
+  await page.click('[data-hw="lovelace:1"]');
+  await page.waitForSelector('#hw-pin', { timeout: 5000 }).catch(() => { throw new Fail('reporting should show the parent box'); });
+  panel = await page.locator('#tour-panel').innerText();
+  check(/Waiting for a parent/.test(panel) && /0 \/ 1/.test(panel), `the report should wait for a parent: "${panel.slice(0, 300)}"`);
+  shots.push(await shot(page, 'tour-report-waiting'));
+  await page.fill('#hw-pin', env.VERIFY_PIN);
+  await page.click('[data-hwres$=":confirm"]');
+  await page.waitForSelector('[data-cashpaid]', { timeout: 5000 }).catch(() => { throw new Fail('a confirmed real-world request should show "Pay $1" to the parent'); });
+  panel = await page.locator('#tour-panel').innerText();
+  check(/Done/.test(panel) && /\$1/.test(panel) && /Pay \$1/.test(panel), `the request should be done with a $1 prize owed: "${panel.slice(0, 400)}"`);
+  shots.push(await shot(page, 'tour-report-cash-owed'));
+  await page.getByRole('button', { name: 'Great!' }).click();     // the "Request complete" screen shows the $1 first
+  await page.fill('#hw-pin', env.VERIFY_PIN);
+  await page.click('[data-cashpaid]');
+  await page.waitForFunction(() => !document.querySelector('[data-cashpaid]'), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('marking the prize paid should clear it from the parent box'); });
+  return { detail: 'a Python request is reported, confirmed with the PIN, and its $1 is marked paid', shots };
 });
 
 if (process.argv.includes('--list')) {

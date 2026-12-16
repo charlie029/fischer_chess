@@ -813,5 +813,109 @@ class CleanupTest(Base):
             c.close()
 
 
+class ReportTest(Base):
+    """Real-world requests: the player reports, a parent confirms with the PIN, and the prize is $1 a parent pays."""
+    RK = "hou:1"        # play in a chess tournament, for every player
+
+    def claim(self, rk=None, now=T2, uid=None):
+        out = masters.claim_homework(self.conn, uid or self.uid, rk or self.RK, now, today=DAY1)
+        self.conn.commit()
+        return out
+
+    def confirm(self, now=T2, action="confirm"):
+        cid = self.conn.execute("SELECT MAX(id) FROM tour_homework").fetchone()[0]
+        out = masters.resolve_homework(self.conn, self.uid, cid, action, now)
+        self.conn.commit()
+        return out
+
+    def test_labels(self):
+        self.assertEqual(masters.label(masters.REPORT("tournament")), "Play in a chess tournament")
+        self.assertEqual(masters.label(masters.REPORT("chesscom")), "Play in a chess.com tournament")
+        self.assertEqual(masters.label(masters.REPORT("python")), "Complete a Python program")
+        self.assertEqual(masters.label(masters.REPORT("gym")), "Do gym training")
+
+    def test_the_roster_has_four_real_world_requests(self):
+        found = {}
+        for m in masters.MASTERS:
+            for r in (self._real.get(m["key"]) or m["requests"]):
+                if r["kind"] == "report":
+                    found[m["key"]] = r["what"]
+        self.assertEqual(found, {"anand": "chesscom", "hou": "tournament", "hillary": "gym", "lovelace": "python"})
+
+    def test_a_player_sees_the_real_world_request_only_if_it_is_theirs(self):
+        gym = masters.MASTERS[[m["key"] for m in masters.MASTERS].index("hillary")]["requests"][1]
+        py = masters._BY_KEY["lovelace"]["requests"][1]
+        self.assertEqual(masters.label(masters._resolve(gym, "bobby")), "Do gym training")
+        self.assertEqual(masters.label(masters._resolve(gym, "BobHill67")), "Do gym training")
+        self.assertEqual(masters.label(masters._resolve(gym, "alex")), "Solve 5 endgame puzzles")
+        self.assertEqual(masters.label(masters._resolve(py, "alex")), "Complete a Python program")
+        self.assertEqual(masters.label(masters._resolve(py, "ak47")), "Complete a Python program")
+        self.assertEqual(masters.label(masters._resolve(py, "bobby")), "Finish this week's math homework")
+        self.assertEqual(masters.label(masters._resolve(py, "Lin")), "Finish this week's math homework")
+        s_bobby, s_alex = self.state(), self.state(uid=self.other)
+        self.assertEqual(self.req(s_bobby, "hillary:1")["label"], "Do gym training")
+        self.assertEqual(self.req(s_alex, "hillary:1")["label"], "Solve 5 endgame puzzles")
+
+    def test_only_the_real_world_request_pays_cash(self):
+        m = masters._BY_KEY["hillary"]
+        gym, alt = m["requests"][1], m["requests"][1]["alt"]
+        self.assertEqual(masters._reward_spec(m, 1, gym), {"type": "cash", "cents": 100})
+        self.assertNotEqual(masters._reward_spec(m, 1, alt)["type"], "cash")
+        self.assertEqual(masters._reward_spec(m, 0, gym), {"type": "none"})      # the first request pays nothing
+
+    def test_a_report_counts_only_after_a_parent_confirms_and_pays_one_dollar(self):
+        self.accept(self.RK)
+        s = self.claim()
+        r = self.req(s, self.RK)
+        self.assertEqual((r["state"], r["have"], r["waiting"], r["can_claim"]), ("active", 0, True, False))
+        self.assertEqual([w["text"] for w in s["homework_waiting"]], ["Play in a chess tournament"])
+        self.assertEqual(s["cash_owed"], [])
+        s = self.confirm()
+        r = self.req(s, self.RK)
+        self.assertEqual((r["state"], r["reward"]["type"], r["reward"]["cents"], s["homework_waiting"]), ("done", "cash", 100, []))
+        self.assertEqual([(c["master"], c["cents"]) for c in s["cash_owed"]], [("Hou Yifan", 100)])
+        self.assertEqual(self.catches(), 0)        # $1 replaces the master's Pokémon prize
+
+    def test_a_parent_marks_the_prize_paid_once(self):
+        self.accept(self.RK)
+        self.claim()
+        cid = self.confirm()["cash_owed"][0]["id"]
+        s = masters.resolve_cash(self.conn, self.uid, cid, T2)
+        self.conn.commit()
+        self.assertEqual(s["cash_owed"], [])
+        with self.assertRaises(TourError):
+            masters.resolve_cash(self.conn, self.uid, cid, T2)
+        s = self.state(now="2026-12-13 10:00:00")        # settling again never pays a second time
+        self.assertEqual((s["cash_owed"], self.conn.execute("SELECT COUNT(*) FROM tour_cash").fetchone()[0]), ([], 1))
+
+    def test_another_players_prize_cannot_be_marked_paid(self):
+        self.accept(self.RK)
+        self.claim()
+        cid = self.confirm()["cash_owed"][0]["id"]
+        with self.assertRaises(TourError):
+            masters.resolve_cash(self.conn, self.other, cid, T2)
+
+    def test_one_report_at_a_time_and_a_declined_one_can_be_sent_again(self):
+        self.accept(self.RK)
+        self.claim()
+        with self.assertRaises(TourError):
+            self.claim()
+        s = self.confirm(action="decline")
+        self.assertEqual((self.req(s, self.RK)["state"], self.req(s, self.RK)["can_claim"]), ("active", True))
+        self.claim()
+        self.assertEqual(self.req(self.confirm(), self.RK)["state"], "done")
+
+    def test_deleting_a_user_removes_their_prizes(self):
+        self.accept(self.RK)
+        self.claim()
+        self.confirm()
+        db.delete_user("bobby")
+        c = db.get_db()
+        try:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM tour_cash").fetchone()[0], 0)
+        finally:
+            c.close()
+
+
 if __name__ == "__main__":
     unittest.main()

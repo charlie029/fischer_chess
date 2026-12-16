@@ -185,6 +185,7 @@
     if (r.type === 'catches') return r.pokemon.map(p => `<div class="got done-reward"><img src="${esc(p.image)}" alt=""><div><b>${esc(p.name)}</b><br><span class="p-hint">Caught on the tour. It is in your Pokédex.</span></div></div>`).join('');
     if (r.type === 'foods') return `<div class="got done-reward"><span style="font-size:2.4em">${r.foods.map(f => esc(f.emoji)).join('')}</span><div><b>${r.foods.length} partner foods</b><br><span class="p-hint">In your partner's bag.</span></div></div>`;
     if (r.type === 'food') return `<div class="got done-reward"><span style="font-size:2.4em">${esc(r.food.emoji)}</span><div><b>${esc(r.food.label)}</b><br><span class="p-hint">In your partner's bag.</span></div></div>`;
+    if (r.type === 'cash') return `<div class="got done-reward"><span style="font-size:2.4em">💵</span><div><b>${esc(r.label)}</b><br><span class="p-hint">A parent pays you.</span></div></div>`;
     return '';
   }
   function reqHtml(m, r) {
@@ -196,8 +197,8 @@
       h += `<div class="p-hint">🎁 ${esc(r.preview)}</div><button class="btn small" data-accept="${esc(r.key)}"${full ? ' disabled' : ''}>${full ? `${S.max_active} requests already` : 'Accept'}</button>`;
     } else if (r.state === 'active') {
       h += `<div class="p-row"><span>Progress</span><b>${r.have} / ${r.need}</b></div><div class="p-bar"><i style="width:${pct}%"></i></div>`;
-      if (r.kind === 'homework') h += r.waiting ? '<div class="p-hint">⏳ Waiting for a parent to confirm.</div>'
-        : r.can_claim ? `<button class="btn small" data-hw="${esc(r.key)}">📚 This week's homework is done</button>`
+      if (r.kind === 'homework' || r.kind === 'report') h += r.waiting ? '<div class="p-hint">⏳ Waiting for a parent to confirm.</div>'
+        : r.can_claim ? `<button class="btn small" data-hw="${esc(r.key)}">${r.kind === 'report' ? '✅ I did it' : "📚 This week's homework is done"}</button>`
         : '<div class="p-hint">✅ Reported this week. Come back next week.</div>';
       h += `<button class="btn small ghost" data-drop="${esc(r.key)}">Drop it</button>`;
     } else {
@@ -233,10 +234,11 @@
     return h;
   }
   function homeworkBox() {
-    const w = S.homework_waiting || [];
-    if (!w.length) return '';
-    let h = '<div class="p-card hw-box"><b>👪 Parents: confirm homework</b><div class="p-hint">Check that the homework was done, then enter the PIN.</div>';
-    h += w.map(x => `<div class="p-row"><span>${esc(x.subject)} homework (${esc(x.master)})</span><span><button class="btn small" data-hwres="${x.id}:confirm">Confirm</button> <button class="btn small ghost" data-hwres="${x.id}:decline">Not yet</button></span></div>`).join('');
+    const w = S.homework_waiting || [], c = S.cash_owed || [];
+    if (!w.length && !c.length) return '';
+    let h = '<div class="p-card hw-box"><b>👪 Parents: confirm</b><div class="p-hint">Check that it was done, or pay the prize, then enter the PIN.</div>';
+    h += w.map(x => `<div class="p-row"><span>${esc(x.text)} (${esc(x.master)})</span><span><button class="btn small" data-hwres="${x.id}:confirm">Confirm</button> <button class="btn small ghost" data-hwres="${x.id}:decline">Not yet</button></span></div>`).join('');
+    h += c.map(x => `<div class="p-row"><span>💵 Pay $${(x.cents / 100).toFixed(0)} (${esc(x.master)})</span><span><button class="btn small" data-cashpaid="${x.id}">I paid</button></span></div>`).join('');
     h += `<label for="hw-pin" class="p-hint">Parent PIN</label><input id="hw-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12">`;
     if (!S.approvals_enabled) h += '<div class="p-hint">Parent approval is off. Set FISCHER_PARENT_PIN on the server.</div>';
     return h + '</div>';
@@ -249,6 +251,11 @@
       const [id, what] = b.dataset.hwres.split(':'), pin = $('hw-pin').value.trim();
       if (!pin) { alert('Type the parent PIN first.'); $('hw-pin').focus(); return; }
       post(`${API}/homework/${id}/${what}`, {pin});
+    });
+    document.querySelectorAll('[data-cashpaid]').forEach(b => b.onclick = () => {
+      const pin = $('hw-pin').value.trim();
+      if (!pin) { alert('Type the parent PIN first.'); $('hw-pin').focus(); return; }
+      post(`${API}/cash/${b.dataset.cashpaid}/paid`, {pin});
     });
     $('tour-stamp-count').textContent = `${S.seals}/${S.total}`;
     document.querySelectorAll('[data-accept]').forEach(b => b.onclick = () => act('accept', b.dataset.accept));
@@ -273,6 +280,7 @@
       if (rw.type === 'catch') prize = `<div class="m-prize"><img src="${esc(rw.pokemon.animated)}" onerror="this.onerror=null;this.src='${esc(rw.pokemon.image)}'" alt=""><b>${esc(rw.pokemon.name)}${rw.rare ? ' ✨' : ''}</b><span class="p-hint">${rw.rare ? 'a rare one, ' : ''}added to your Pokédex</span></div>`;
       else if (rw.type === 'catches') prize = `<div class="m-prize">${rw.pokemon.map(p => `<img src="${esc(p.animated)}" onerror="this.onerror=null;this.src='${esc(p.image)}'" alt="">`).join('')}<b>${esc(rw.pokemon.map(p => p.name).join(' and '))}</b><span class="p-hint">added to your Pokédex</span></div>`;
       else if (rw.type === 'foods') prize = `<div class="m-prize"><span style="font-size:3em">${rw.foods.map(f => esc(f.emoji)).join('')}</span><b>${rw.foods.length} partner foods</b><span class="p-hint">in your partner's bag</span></div>`;
+      else if (rw.type === 'cash') prize = `<div class="m-prize"><span style="font-size:4em">💵</span><b>${esc(rw.label)}</b><span class="p-hint">a parent pays you</span></div>`;
       else if (rw.type === 'food') prize = `<div class="m-prize"><span style="font-size:4em">${esc(rw.food.emoji)}</span><b>${esc(rw.food.label)}</b><span class="p-hint">in your partner's bag</span></div>`;
       h += `<h2>${esc(m.name)}: ${esc(r.label)}</h2>${prize}`;
       const lastOfMaster = !fresh.slice(i + 1).some(([mm]) => mm.key === m.key);
