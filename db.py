@@ -340,6 +340,17 @@ def init_db():
         declined_at TEXT,
         FOREIGN KEY (user_id) REFERENCES users(id)
     )""")
+    # $1 prizes of real-world requests: a parent pays it and marks it paid. The app never moves money.
+    conn.execute("""CREATE TABLE IF NOT EXISTS tour_cash (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        request_key TEXT NOT NULL,
+        cents INTEGER NOT NULL,
+        earned_at TEXT NOT NULL,
+        paid_at TEXT,
+        UNIQUE (user_id, request_key),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS tour_stamps (
         user_id INTEGER NOT NULL,
         stop_key TEXT NOT NULL,
@@ -440,7 +451,7 @@ def delete_user(username):
                      (user["id"], user["id"]))
         conn.execute("DELETE FROM battles WHERE user_id = ?", (user["id"],))
         for t in ("partner_active", "partner_xp", "partner_tactic_xp", "partner_food",
-                  "player_ratings", "rating_history", "tour_player", "tour_requests", "tour_stamps", "tour_homework"):
+                  "player_ratings", "rating_history", "tour_player", "tour_requests", "tour_stamps", "tour_homework", "tour_cash"):
             conn.execute(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM daily_eggs WHERE user_id = ?", (user["id"],))
         conn.execute("DELETE FROM puzzle_attempts WHERE user_id = ?", (user["id"],))

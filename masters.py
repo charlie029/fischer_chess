@@ -30,8 +30,19 @@ from pokedex import LEGENDARY, NAMES, RARE, local_today, sprite
 MAX_ACTIVE = 3
 _FMT = "%Y-%m-%d %H:%M:%S"    # SQLite CURRENT_TIMESTAMP format, so times compare as text
 
-KINDS = {"puzzles", "firsttry", "tactic", "battles", "flawless", "days", "deep", "mix", "filter", "fast", "streak", "import", "homework"}
-REWARD_TYPES = {"catch", "foods", "rare", "double"}
+KINDS = {"puzzles", "firsttry", "tactic", "battles", "flawless", "days", "deep", "mix", "filter", "fast", "streak", "import", "homework", "report"}
+REWARD_TYPES = {"catch", "foods", "rare", "double", "cash"}
+
+# Real-world requests are for particular players. These usernames (any case) see the real-world request;
+# every other player sees its `alt` request in the same slot. Edit here to change who gets what.
+ALEX = ("alex", "ak47")
+BOBBY = ("bobby", "bobhill67")
+CASH_CENTS = 100       # the $1 prize of a real-world request. A parent pays it; the app never moves money.
+
+# A "report" request is something done away from the screen. The player taps "I did it" and a parent
+# confirms with the PIN, the same way as homework. It pays $1 instead of the master's Pokémon prize.
+REPORTS = {"tournament": "Play in a chess tournament", "chesscom": "Play in a chess.com tournament",
+           "python": "Complete a Python program", "gym": "Do gym training"}
 
 
 def _req(kind, n, tactic=None, **extra):
@@ -63,6 +74,12 @@ def IMPORT_GAMES(n):
     return _req("import", n)
 
 
+def REPORT(what, only=None, alt=None):
+    """Do `what` (a key of REPORTS) away from the screen. A parent confirms it, and it pays $1. With `only`
+    (usernames), other players get the `alt` request in the same slot instead."""
+    return _req("report", 1, what=what, only=only, alt=alt, prize="cash")
+
+
 def _m(key, name, field, place, lat, lon, fact, say, requests, pool, food, hidden=None):
     """pool: Pokémon the master's prize can come from. food: (tactic, size) that a food-pack prize is built around."""
     return {"key": key, "name": name, "field": field, "place": place, "lat": lat, "lon": lon, "fact": fact,
@@ -85,11 +102,11 @@ MASTERS = [
        [124, 87, 131, 86], ("fork", "small")),
     _m("anand", "Viswanathan Anand", "Chess", "Chennai, India", 13.0827, 80.2707,
        "Viswanathan Anand grew up in Chennai, became a five-time world champion and made chess hugely popular in India.",
-       "Fast and accurate. That is the way.", [FAST(5, 15), STREAK(5)],
+       "Fast and accurate. That is the way.", [FAST(5, 15), REPORT("chesscom")],
        [37, 77, 126, 4], ("general", "small")),
     _m("hou", "Hou Yifan", "Chess", "Xinghua, China", 32.9333, 119.8333,
        "Hou Yifan was born in Xinghua and became the youngest Women's World Chess Champion at age 16.",
-       "Think before you move.", [F(3, endgame="pawnEndgame"), STREAK(4)],
+       "Think before you move.", [F(3, endgame="pawnEndgame"), REPORT("tournament")],
        [69, 70, 43, 102], ("pin", "medium")),
     _m("cleopatra", "Cleopatra", "Queen of Egypt", "Alexandria, Egypt", 31.2001, 29.9187,
        "Cleopatra ruled Egypt from Alexandria. She was a clever leader who spoke many languages.",
@@ -129,7 +146,7 @@ MASTERS = [
        [21, 16, 83, 84], ("general", "small")),
     _m("hillary", "Edmund Hillary", "Explorer", "Auckland, New Zealand", -36.8485, 174.7633,
        "Edmund Hillary, from Auckland, was one of the first two people to reach the top of Mount Everest in 1953.",
-       "Big mountains, one step at a time.", [F(2, min_elo=2000), F(5, phase="endgame")],
+       "Big mountains, one step at a time.", [F(2, min_elo=2000), REPORT("gym", only=BOBBY, alt=F(5, phase="endgame"))],
        [90, 86, 87, 91], ("general", "medium")),
     # Hidden chess masters: they unlock from the player's own training (the `hidden` field).
     _m("rozman", "Levy Rozman", "Chess teacher", "Brooklyn, USA", 40.6782, -73.9442,
@@ -198,7 +215,7 @@ MASTERS = [
        [21, 22, 83, 84, 85], ("skewer", "small")),
     _m("lovelace", "Ada Lovelace", "Mathematician", "London, UK", 51.5074, -0.1278,
        "Ada Lovelace lived in London in the 1800s. She wrote notes about a machine that could follow instructions, an early idea of a computer.",
-       "Use many different ideas together.", [F(4, core="pin"), HOMEWORK(1, "math")],
+       "Use many different ideas together.", [F(4, core="pin"), REPORT("python", only=ALEX, alt=HOMEWORK(1, "math"))],
        [137, 81, 82, 101], ("pin", "small")),
     # Places of interest: the same kind of stop, but a place instead of a person.
     _m("giza", "Great Pyramid of Giza", "Wonder of the world", "Giza, Egypt", 29.9792, 31.1342,
@@ -351,19 +368,33 @@ def _now(now):
 
 _HINTS = {"filter": "These puzzles come from Puzzle Battles. Pick the matching filters on the battle page.",
           "import": "Import new games from Chess.com or a PGN after you accept this. Games you imported before do not count.",
-          "homework": "When the week's homework is done, tap the button. A parent checks it and confirms with the PIN."}
+          "homework": "When the week's homework is done, tap the button. A parent checks it and confirms with the PIN.",
+          "report": "Do it, then tap the button. A parent checks it and confirms with the PIN."}
 
 
 def request_key(master_key, idx):
     return f"{master_key}:{idx}"
 
 
-def _lookup(rkey):
+def _resolve(req, uname):
+    """The request this player actually sees: a real-world request meant for other players shows its alt."""
+    only = req.get("only")
+    if only and (uname or "").lower() not in only:
+        return req["alt"]
+    return req
+
+
+def _uname(conn, user_id):
+    row = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+    return row[0] if row else ""
+
+
+def _lookup(rkey, uname=None):
     mk, _, i = (rkey or "").partition(":")
     m = _BY_KEY.get(mk)
     if not m or not i.isdigit() or int(i) >= len(m["requests"]):
         raise TourError("There is no such request.")
-    return m, int(i), m["requests"][int(i)]
+    return m, int(i), _resolve(m["requests"][int(i)], uname)
 
 
 _SOURCE_WORDS = {"master": "from master games", "masterVsMaster": "from master vs master games",
@@ -405,6 +436,8 @@ def label(req):
         return f"Solve {n} puzzles in a row without an error"
     if kind == "import":
         return f"Import {n} new game{s}"
+    if kind == "report":
+        return REPORTS[req["what"]]
     if kind == "homework":
         if n == 1:
             return f"Finish this week's {_SUBJECTS[req['subject']]} homework"
@@ -467,7 +500,7 @@ def _is_flawless(state_json):
 
 def count(conn, user_id, req, since, rkey=None):
     kind = req["kind"]
-    if kind == "homework":
+    if kind in ("homework", "report"):
         return conn.execute("SELECT COUNT(*) FROM tour_homework WHERE user_id = ? AND request_key = ? "
                             "AND confirmed_at IS NOT NULL AND claimed_at >= ?", (user_id, rkey, since)).fetchone()[0]
     if kind == "puzzles":
@@ -549,10 +582,12 @@ def _pokemon(pid):
     return {"id": pid, "name": NAMES[pid - 1], "image": sprite(pid), "animated": f"/static/pokedex/anim/{pid}.gif"}
 
 
-def _reward_spec(master, idx):
-    """The first request pays nothing; the last pays the master's one prize."""
+def _reward_spec(master, idx, req=None):
+    """The first request pays nothing; the last pays the master's one prize ($1 for a real-world request)."""
     if idx < len(master["requests"]) - 1:
         return {"type": "none"}
+    if req and req.get("prize") == "cash":
+        return {"type": "cash", "cents": CASH_CENTS}
     kind = master["prize"]
     if kind == "foods":
         tactic, _ = master["food"]
@@ -592,11 +627,13 @@ def _grant(conn, user_id, spec, rng, pool=None):
     if kind == "foods":
         foods = [partner.grant_food(conn, user_id, None, t, sz) for t, sz in spec["items"]]
         return {"type": "foods", "foods": foods, "label": f"{len(foods)} partner foods"}
+    if kind == "cash":
+        return {"type": "cash", "cents": spec["cents"], "label": f"${spec['cents'] / 100:.0f}"}
     return {"type": "none"}
 
 
 _PREVIEW = {"none": "Counts toward the seal", "foods": "A pack of partner foods", "catch": "A Pokémon encounter",
-            "rare": "A rare Pokémon", "double": "Two Pokémon"}
+            "rare": "A rare Pokémon", "double": "Two Pokémon", "cash": "$1, paid by a parent"}
 
 
 def _preview(spec):
@@ -617,16 +654,20 @@ def _rows(conn, user_id):
 def _settle(conn, user_id, now, rng, started):
     """Complete due requests, then award seals. Returns what happened, for the caller's toast."""
     done = []
+    uname = _uname(conn, user_id)
     for rkey, row in _rows(conn, user_id).items():
         if row["completed_at"]:
             continue
-        m, idx, req = _lookup(rkey)
+        m, idx, req = _lookup(rkey, uname)
         if count(conn, user_id, req, row["accepted_at"], rkey) < req["n"]:
             continue
         cur = conn.execute("UPDATE tour_requests SET completed_at = ?, reward = '{}' "
                            "WHERE user_id = ? AND request_key = ? AND completed_at IS NULL", (now, user_id, rkey))
         if cur.rowcount:    # the latch: only the call that flips completed_at pays
-            reward = _grant(conn, user_id, _reward_spec(m, idx), rng, m["pool"])
+            reward = _grant(conn, user_id, _reward_spec(m, idx, req), rng, m["pool"])
+            if reward["type"] == "cash":     # a parent pays it and marks it paid (the unique key pays it once)
+                conn.execute("INSERT OR IGNORE INTO tour_cash (user_id, request_key, cents, earned_at) VALUES (?, ?, ?, ?)",
+                             (user_id, rkey, reward["cents"], now))
             conn.execute("UPDATE tour_requests SET reward = ? WHERE user_id = ? AND request_key = ?",
                          (json.dumps(reward), user_id, rkey))
             done.append(rkey)
@@ -678,18 +719,33 @@ def _week(today=None):
     return f"{y}-W{w:02d}"
 
 
+def _claim_day(req, today=None):
+    """Homework is reported once a week. A real-world report is reported once."""
+    return "once" if req["kind"] == "report" else _week(today)
+
+
 def claim_homework(conn, user_id, rkey, now=None, today=None):
-    """The player says they did a session of homework. Nothing counts until a parent confirms it."""
+    """The player says they did homework or a real-world request. Nothing counts until a parent confirms it."""
     now = _now(now)
-    _, _, req = _lookup(rkey)
+    _, _, req = _lookup(rkey, _uname(conn, user_id))
     row = _rows(conn, user_id).get(rkey)
-    if req["kind"] != "homework" or not row or row["completed_at"]:
-        raise TourError("There is no homework to report for this request.")
-    day = _week(today)
+    if req["kind"] not in ("homework", "report") or not row or row["completed_at"]:
+        raise TourError("There is nothing to report for this request.")
+    day = _claim_day(req, today)
     if conn.execute("SELECT 1 FROM tour_homework WHERE user_id = ? AND request_key = ? AND day = ? AND declined_at IS NULL",
                     (user_id, rkey, day)).fetchone():
-        raise TourError("You already told a parent about this week's homework. Come back next week.")
+        raise TourError("You already told a parent about this." if day == "once"
+                        else "You already told a parent about this week's homework. Come back next week.")
     conn.execute("INSERT INTO tour_homework (user_id, request_key, day, claimed_at) VALUES (?, ?, ?, ?)", (user_id, rkey, day, now))
+    return state(conn, user_id, now)
+
+
+def resolve_cash(conn, user_id, cash_id, now=None):
+    """A parent says they paid a $1 prize (the caller checked the PIN)."""
+    now = _now(now)
+    cur = conn.execute("UPDATE tour_cash SET paid_at = ? WHERE id = ? AND user_id = ? AND paid_at IS NULL", (now, cash_id, user_id))
+    if not cur.rowcount:
+        raise TourError("That prize is not waiting to be paid.")
     return state(conn, user_id, now)
 
 
@@ -717,6 +773,7 @@ def state(conn, user_id, now=None, rng=random):
     started = ensure_started(conn, user_id, now)
     done, sealed = _settle(conn, user_id, now, rng, started)
     rows = _rows(conn, user_id)
+    uname = _uname(conn, user_id)
     seals = {r["stop_key"]: r for r in conn.execute("SELECT * FROM tour_stamps WHERE user_id = ?", (user_id,))}
     masters = []
     for i, m in enumerate(MASTERS):
@@ -728,8 +785,9 @@ def state(conn, user_id, now=None, rng=random):
             continue
         reqs = []
         for j, req in enumerate(m["requests"]):
+            req = _resolve(req, uname)
             rk, row = request_key(m["key"], j), rows.get(request_key(m["key"], j))
-            spec = _reward_spec(m, j)
+            spec = _reward_spec(m, j, req)
             d = {"key": rk, "label": label(req), "need": req["n"], "kind": req["kind"], "preview": _preview(spec), "hint": _HINTS.get(req["kind"])}
             if not row:
                 d.update(state="available", have=0)
@@ -737,11 +795,11 @@ def state(conn, user_id, now=None, rng=random):
                 d.update(state="done", have=req["n"], reward=json.loads(row["reward"] or "{}"), unseen=not row["seen"])
             else:
                 d.update(state="active", have=min(req["n"], count(conn, user_id, req, row["accepted_at"], rk)))
-                if req["kind"] == "homework":
+                if req["kind"] in ("homework", "report"):
                     hw = conn.execute("SELECT day, confirmed_at, declined_at FROM tour_homework WHERE user_id = ? AND request_key = ? "
                                       "AND declined_at IS NULL ORDER BY id DESC LIMIT 1", (user_id, rk)).fetchone()
                     d.update(waiting=bool(hw and not hw["confirmed_at"]),
-                             can_claim=not (hw and hw["day"] == _week()))
+                             can_claim=not (hw and hw["day"] == _claim_day(req)))
             reqs.append(d)
         masters.append(dict(base, key=m["key"], name=m["name"], field=m["field"], place=m["place"], fact=m["fact"],
                             about=m["about"], fun=m["fun"], say=m["say"], avatar=_AVATAR.format(m["key"]), requests=reqs,
@@ -751,11 +809,15 @@ def state(conn, user_id, now=None, rng=random):
     waiting = []
     for r in conn.execute("SELECT id, request_key, claimed_at FROM tour_homework WHERE user_id = ? AND confirmed_at IS NULL "
                           "AND declined_at IS NULL ORDER BY id", (user_id,)):
-        m, _, req = _lookup(r["request_key"])
-        waiting.append({"id": r["id"], "master": m["name"], "subject": _SUBJECTS[req["subject"]], "claimed_at": r["claimed_at"]})
+        m, _, req = _lookup(r["request_key"], uname)
+        text = label(req) if req["kind"] == "report" else f"{_SUBJECTS[req['subject']]} homework"
+        waiting.append({"id": r["id"], "master": m["name"], "subject": req.get("subject") and _SUBJECTS[req["subject"]],
+                        "text": text, "claimed_at": r["claimed_at"]})
+    cash = [{"id": r["id"], "master": _lookup(r["request_key"])[0]["name"], "cents": r["cents"], "earned_at": r["earned_at"]}
+            for r in conn.execute("SELECT id, request_key, cents, earned_at FROM tour_cash WHERE user_id = ? AND paid_at IS NULL ORDER BY id", (user_id,))]
     p = partner.get_partner(conn, user_id)
     mate = None if not p else {"id": p["id"], "name": p["name"], "level": p["level"], "image": p["image"],
                                "animated": f"/static/pokedex/anim/{p['id']}.gif"}
-    return {"masters": masters, "homework_waiting": waiting, "partner": mate, "active": active, "max_active": MAX_ACTIVE, "seals": len(seals),
+    return {"masters": masters, "homework_waiting": waiting, "cash_owed": cash, "partner": mate, "active": active, "max_active": MAX_ACTIVE, "seals": len(seals),
             "total": len(MASTERS), "completed_now": done, "sealed_now": sealed,
             "unseen": any(rq.get("unseen") for mm in masters for rq in mm.get("requests", []))}
