@@ -20,6 +20,7 @@ unlocks them (the `hidden` field): seals, flawless wins, deep thinking, or a Puz
 
 import json
 import random
+import sqlite3
 from datetime import datetime, timezone
 
 import core_tactics
@@ -690,12 +691,21 @@ def accept(conn, user_id, rkey, now=None):
     seals = _seal_keys(conn, user_id)
     if not is_unlocked(conn, user_id, m, started, seals):
         raise TourError("You have not met this master yet.")
+    _settle(conn, user_id, now, random, started)       # a request that training already finished must not hold a slot
     rows = _rows(conn, user_id)
     if rkey in rows:
         raise TourError("You already have this request." if not rows[rkey]["completed_at"] else "You already finished this request.")
     if sum(1 for r in rows.values() if not r["completed_at"]) >= MAX_ACTIVE:
         raise TourError(f"You can have {MAX_ACTIVE} requests at a time. Finish or drop one first.")
-    conn.execute("INSERT INTO tour_requests (user_id, request_key, accepted_at) VALUES (?, ?, ?)", (user_id, rkey, now))
+    # The limit is checked again inside the INSERT, one statement, so two taps at once cannot both pass the check above.
+    try:
+        cur = conn.execute("INSERT INTO tour_requests (user_id, request_key, accepted_at) "
+                           "SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM tour_requests WHERE user_id = ? AND completed_at IS NULL) < ?",
+                           (user_id, rkey, now, user_id, MAX_ACTIVE))
+    except sqlite3.IntegrityError:        # the same request was accepted a moment ago
+        raise TourError("You already have this request.")
+    if not cur.rowcount:
+        raise TourError(f"You can have {MAX_ACTIVE} requests at a time. Finish or drop one first.")
     return state(conn, user_id, now)
 
 
