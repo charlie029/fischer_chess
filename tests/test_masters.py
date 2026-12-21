@@ -216,6 +216,28 @@ class AcceptTest(Base):
         with self.assertRaises(TourError):
             self.accept("anand:0")
 
+    def test_a_request_finished_by_training_frees_its_slot_without_opening_the_page(self):
+        for k in ("fischer:0", "fischer:1", "tal:0"):
+            self.accept(k)
+        self.solve(5)                       # fischer:0 is done, but nothing has settled it yet
+        s = self.accept("anand:0")
+        self.assertEqual((self.req(s, "fischer:0")["state"], self.req(s, "anand:0")["state"], s["active"]), ("done", "active", 3))
+
+    def test_two_taps_at_once_cannot_pass_the_limit(self):
+        for k in ("fischer:0", "fischer:1", "tal:0"):
+            self.accept(k)
+        real = masters._rows
+        masters._rows = lambda conn, uid: {}        # a stale read: the check in front of the INSERT sees no requests
+        try:
+            with self.assertRaises(TourError):
+                self.accept("anand:0")
+            with self.assertRaises(TourError):
+                self.accept("tal:0")                # the same request twice
+        finally:
+            masters._rows = real
+        n = self.conn.execute("SELECT COUNT(*) FROM tour_requests WHERE user_id = ? AND completed_at IS NULL", (self.uid,)).fetchone()[0]
+        self.assertEqual(n, 3)
+
     def test_duplicate_and_unknown_requests_are_refused(self):
         self.accept("fischer:0")
         for bad in ("fischer:0", "fischer:9", "nobody:0", "fischer", "fischer:-1", ""):
