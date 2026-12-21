@@ -47,6 +47,7 @@ const puzzleReady = page => page.waitForFunction(() => puzzles.length > 0 && gam
 // Play the k-th legal move that is not a solution for the puzzle on the board. Returns its SAN.
 async function wrongMove(page, k) {
   await page.waitForFunction(() => !(current && current.waiting), null, { timeout: 10000 });
+  await page.evaluate(() => { if (opp) oppClose('declined'); });   // a Play as Your Opponent offer may have arrived
   const san = await page.evaluate(k => {
     const p = puzzles[idx];
     const good = [p.solution_uci, ...(p.acceptable_uci || []), p.line && p.line[p.step]].filter(Boolean);
@@ -242,8 +243,96 @@ scenario('battle-three-miss', 'Battle: 3 wrong moves keep the same battle puzzle
   check(b && b.status === 'active', `partner fainted (${b ? b.hp : '?'} HP), so this can't show what 3 misses do`);
   check(s.id === start.id, `board switched battle puzzle (${start.id} -> ${s.id})`);
   check(/Keep trying/.test(s.feedback), `feedback says: ${s.feedback}`);
+  check(/2nd Look/.test(s.feedback), `feedback should say it was saved to Worth a 2nd Look: ${s.feedback}`);
+  const queue = await page.evaluate(async () => (await (await fetch(`/api/db/users/${activeProfile}/puzzle-queue`)).json()).map(p => [p.id, p.status]));
+  check(queue.some(([id, st]) => id === start.id && st === 'bookmarked'), `battle puzzle #${start.id} is not in the personal queue as bookmarked`);
   const hp = b ? `${b.status}, partner HP ${b.hp}/${b.maxHp}, foe hits ${b.foeAttack}` : 'battle over';
-  return { detail: `stayed on #${start.id} after ${moves.length} misses (${hp})`, shots };
+  return { detail: `stayed on #${start.id} after ${moves.length} misses (${hp}); saved to Worth a 2nd Look`, shots };
+});
+
+// ---- Play as Your Opponent ----
+const OPP_FEN = '6k1/8/8/4n3/8/8/3Q2P1/6K1 w - - 0 1';   // BRD example: g3 allows ...Nf3+ forking king and queen
+async function oppSetup(page) {
+  await signIn(page);
+  await pickUser(page, env.VERIFY_PUZZLE_USER);
+  await puzzleReady(page);
+  await page.evaluate(fen => {
+    sessionStorage.clear();
+    Object.assign(puzzles[idx], { fen, turn: 'white', solution_uci: 'g1h1', solution_san: 'Kh1', acceptable_uci: [], played: '', status: 'active' });
+    loadPuzzle();
+  }, OPP_FEN);
+}
+const cardText = page => page.locator('#opp-card').innerText();
+const waitCard = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('feedback').innerText), re, { timeout: 90000 });
+const oppMove = (page, from, to) => page.evaluate(([f, t]) => { const r = onDrop(f, t); if (r !== 'snapback') onSnapEnd(); }, [from, to]);
+
+scenario('opp-review', 'Play as Your Opponent: a wrong move offers a test, wrong and right replies are judged, the puzzle comes back, nothing is scored', async page => {
+  await oppSetup(page);
+  const fen0 = await page.evaluate(() => game.fen());
+  await page.fill('#chat-input', 'g3'); await page.click('#chat-send');
+  await waitCard(page, "Let's test your move");
+  const shots = [await shot(page, 'opp-1-offer')];
+  const chat = await page.locator('#chat-messages').innerText();
+  check(!/Opponent answers|Why not/.test(chat), `old explanation is still shown: ${chat}`);
+  check(await page.evaluate(() => board.position().g3 === 'wP' && !board.position().g2), 'the tried move g3 is not kept on the board');
+  await page.click('#opp-card button[data-opp=test]');
+  await waitCard(page, "you're the opponent");
+  shots.push(await shot(page, 'opp-2-play'));
+  check(await page.evaluate(() => game.turn()) === 'b', 'it should be the opponent\'s turn');
+  await oppMove(page, 'e5', 'c6');                       // does not hurt White
+  await waitCard(page, 'Not that one');
+  shots.push(await shot(page, 'opp-3-wrong'));
+  await oppMove(page, 'e5', 'f3');                       // Nf3+ forks king and queen
+  await waitCard(page, 'Yes!');
+  shots.push(await shot(page, 'opp-4-correct'));
+  await page.click('#opp-card button[data-opp=done]');
+  const s = await page.evaluate(() => ({ attempts, solved, fen: game.fen(), status: puzzles[idx].status, card: document.getElementById('opp-card').style.display }));
+  check(s.fen === OPP_FEN && s.card === 'none', `puzzle not restored: ${JSON.stringify(s)}`);
+  check(s.attempts === 1 && !s.solved && s.status === 'active', `opponent moves were scored: ${JSON.stringify(s)}`);
+  await page.fill('#chat-input', 'Kh1'); await page.click('#chat-send');
+  await page.waitForTimeout(500);
+  check((await page.locator('#chat-messages').innerText()).includes('what can they do next'), 'finish message missing');
+  shots.push(await shot(page, 'opp-5-finish'));
+  return { detail: 'offer, wrong reply, right reply, back to the puzzle, solved; 1 attempt only', shots };
+});
+
+scenario('opp-leave', 'Play as Your Opponent: leaving mid-review restores normal play; Not now and the 2-offer limit hold', async page => {
+  await oppSetup(page);
+  await page.fill('#chat-input', 'g3'); await page.click('#chat-send');
+  await waitCard(page, "Let's test your move");
+  await page.click('#opp-card button[data-opp=decline]');
+  check(await page.evaluate(() => !opp && game.fen()) === OPP_FEN, 'Not now did not restore the puzzle');
+  await page.fill('#chat-input', 'g3'); await page.click('#chat-send');     // same position: no second offer
+  await page.waitForTimeout(6000);
+  check(await page.evaluate(() => !opp), 'a second offer appeared for the same position');
+  await page.evaluate(() => { sessionStorage.clear(); loadPuzzle(); });
+  await page.fill('#chat-input', 'g3'); await page.click('#chat-send');
+  await waitCard(page, "Let's test your move");
+  await page.click('#opp-card button[data-opp=test]');
+  await page.click('#next-btn').catch(() => {});
+  await page.evaluate(() => { if (puzzles.length > 1) { idx = (idx + 1) % puzzles.length; loadPuzzle(); } });
+  const s = await page.evaluate(() => ({ opp: !!opp, card: document.getElementById('opp-card').style.display, fen: game.fen(), expected: puzzles[idx].fen }));
+  check(!s.opp && s.card === 'none' && s.fen === s.expected, `stale review left behind: ${JSON.stringify(s)}`);
+  return { detail: 'Not now restores, no repeat offer, switching puzzle clears the review', shots: [await shot(page, 'opp-leave')] };
+});
+
+scenario('opp-candidates', 'Candidate Moves: no written explanation; after solving a bad candidate has Test this move', async page => {
+  await oppSetup(page);
+  await page.evaluate(() => { setCandidateMode(true); attemptMove('g2', 'g3'); attemptMove('g1', 'h1'); });
+  await page.evaluate(() => playCandidate(candidates.findIndex(c => c.san === 'Kh1')));
+  await page.waitForSelector('#cand-list button:has-text("Test this move")', { timeout: 90000 });
+  const list = await page.locator('#cand-list').innerText();
+  check(!/Opponent answers|Show on board|Line:/.test(list), `explanation still shown: ${list}`);
+  const shots = [await shot(page, 'opp-cand-1')];
+  await page.click('#cand-list button:has-text("Test this move")');
+  await waitCard(page, "you're the opponent");
+  await oppMove(page, 'e5', 'f3');
+  await waitCard(page, 'Yes!');
+  await page.click('#opp-card button[data-opp=done]');
+  const s = await page.evaluate(() => ({ solved, opp: !!opp, tests: document.querySelectorAll('#cand-list button').length }));
+  check(s.solved && !s.opp, `puzzle state changed: ${JSON.stringify(s)}`);
+  shots.push(await shot(page, 'opp-cand-2'));
+  return { detail: 'Test this move ran and returned to the list', shots };
 });
 
 // Solve the battle puzzle on the board by playing its line (the opponent's replies play themselves).

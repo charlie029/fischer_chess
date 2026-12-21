@@ -28,8 +28,8 @@
   #cand-list { margin: 0; padding-left: 22px; }
   #cand-list li { padding: 3px 0; }
   #cand-list .cand-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  #cand-list .cand-why { font-size: .8em; color: #bbb; margin: 2px 0 4px; line-height: 1.5; }
-  #cand-list .cand-why .cand-line { font-family: monospace; color: #8bb4f0; }
+  #opp-card .opp-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  #opp-card button.primary { background: #4ecca3; color: #111; }
   #cand-list .cand-san { font-weight: bold; min-width: 56px; }
   #cand-list button { padding: 2px 8px; font-size: 12px; }
   #cand-list .cand-x { background: none; border: 1px solid #555; color: #aaa; }
@@ -544,6 +544,7 @@
         </div>
         <div class="tm-label" style="text-align:center;font-size:.85em;color:#aaa;margin-top:4px;"></div>
       </div>
+      <div id="opp-card" class="card" style="display:none" role="status" aria-live="polite"></div>
       <div id="cand-panel" class="card" style="display:none">
         <h3>Candidate Moves</h3>
         <p id="cand-hint" style="color:#aaa;font-size:.85em;margin:0 0 8px;"></p>
@@ -652,6 +653,7 @@ function onDrop(src, tgt) {
 // Make src->tgt on `game` and judge it. Returns 'snapback' for an illegal or wrong move.
 function attemptMove(src, tgt, promo) {
   if (current && current.waiting) return 'snapback';
+  if (opp) return (opp.step === 'play' || opp.step === 'wrong') ? oppAttempt(src, tgt, promo) : 'snapback';
   if (solved) {
     const move = game.move({ from: src, to: tgt, promotion: promo });
     if (!move) return 'snapback';
@@ -682,6 +684,7 @@ function tapClear() {
 }
 function tapSelect(sq) {
   tapClear();
+  if (opp && opp.step !== 'play' && opp.step !== 'wrong') return;
   const moves = game.moves({ square: sq, verbose: true });
   if (!moves.length) return;
   tapFrom = sq;
@@ -793,6 +796,7 @@ function judgeMove(move) {
     showFeedback(msg + (best && attempts === 0 && !p.battle ? ' (archived)' : ''),
                  best ? 'correct' : 'info');
     chatMsg(msg, 'ok');
+    if (oppRepairId === p.id) { oppRepairId = null; chatMsg('You found it. Before you move, ask: what can they do next?', 'ok'); }
     recordSolve(p, info);
     showGameMove(p);
     reviewCandidates(p);
@@ -803,13 +807,14 @@ function judgeMove(move) {
   Pet.wrong(attempts + 1);
   markCandidateTried(move);
   if (p.played && move.san === p.played) chatMsg('That\'s the move you played in the game. Look again: what does your opponent do next?', 'sys');
-  if (!(p.battle && p.step > 0)) explainWrong(p, move);   // the engine hint assumes the start position
+  if (!p.battle) oppMaybeOffer(p, move);   // may offer to play the opponent's side (Play as Your Opponent)
   attempts++;
   game.undo();
   // After 3 misses, stay on the puzzle: the player can keep trying or move on with Next.
   if (attempts === 3 && p.battle) {
-    showFeedback('Tough one! Keep trying, or tap 🎯 Next battle puzzle.', 'info');
-    chatMsg('Tough one! Keep trying, or tap 🎯 Next battle puzzle.', 'sys');
+    showFeedback('Tough one! Saved to Worth a 2nd Look. Keep trying, or tap 🎯 Next battle puzzle.', 'info');
+    chatMsg('Tough one! Saved to Worth a 2nd Look. Keep trying, or tap 🎯 Next battle puzzle.', 'sys');
+    setPuzzleStatus(p.id, 'bookmarked');
     return false;
   }
   if (attempts === 3) {
@@ -861,6 +866,7 @@ function chatMsg(text, cls) {
 }
 
 function loadPuzzle() {
+  oppReset();
   const p = puzzles[idx];
   current = p;
   solvedGap = null;
@@ -874,7 +880,6 @@ function loadPuzzle() {
   document.getElementById('explore-controls').style.display = 'none';
   showFeedback('Find the best move for ' + p.turn, 'info');
   startThinkTimer();
-  puzzleToken++;  // late engine explanations from the previous puzzle are dropped
   resetCandidates();
   document.getElementById('counter-input').value = idx + 1;
   document.getElementById('counter-input').max = puzzles.length;
@@ -947,7 +952,7 @@ function renderThinkMeter() {
   const firstTry = attempts === 0 && !hintUsed;
   const pct = Math.min(100, secs / DEEP_THINK_SECS * 100);
   const ready = firstTry && secs >= DEEP_THINK_SECS;
-  el.style.display = solved ? 'none' : '';
+  el.style.display = (solved || opp) ? 'none' : '';
   el.querySelector('.tm-fill').style.width = (firstTry ? pct : 0) + '%';
   el.querySelector('.tm-fill').style.background = ready ? '#ffd700' : '#5aa9ff';
   el.querySelector('.tm-label').textContent = !firstTry
@@ -1009,7 +1014,7 @@ function addCandidate(move) {
 function removeCandidate(i) { candidates.splice(i, 1); renderCandidates(); }
 
 function playCandidate(i) {
-  if (solved || !game) return;
+  if (solved || !game || opp) return;
   const c = candidates[i];
   const move = game.move({ from: c.uci.slice(0, 2), to: c.uci.slice(2, 4), promotion: c.uci[4] || 'q' });
   if (!move) return;
@@ -1049,19 +1054,9 @@ function renderCandidates() {
     const actions = solved || c.tried ? '' :
       `<button class="cand-play" onclick="playCandidate(${i})" aria-label="Play ${c.san}">Play</button>
        <button class="cand-x" onclick="removeCandidate(${i})" aria-label="Remove ${c.san}">✕</button>`;
-    // Why it's wrong. Before the solve: just the opponent's answer (never the right move).
-    // After: the full engine line, plus a button to replay it on the board.
-    let why = '';
-    const bad = (v && v.cls === 'bad') || (!v && c.tried);
-    if (bad && c.why && c.why.reason) {
-      why = `<div class="cand-why">↳ Opponent answers ${c.why.reason}.`;
-      if (solved && c.why.line.length) {
-        why += `<br>Line: <span class="cand-line">${c.san} ${c.why.line.join(' ')}</span>
-                <button onclick="showRefutation(${i})" aria-label="Show why ${c.san} fails on the board">▶ Show on board</button>`;
-      }
-      why += '</div>';
-    }
-    return `<li><div class="cand-row"><span class="cand-san">${c.san}</span>${tag}${actions}</div>${why}</li>`;
+    const test = solved && c.testable && !opp
+      ? `<button onclick="oppTestCandidate(${i})" aria-label="Test ${c.san} as the opponent">Test this move</button>` : '';
+    return `<li><div class="cand-row"><span class="cand-san">${c.san}</span>${tag}${actions}${test}</div></li>`;
   }).join('');
 }
 
@@ -1123,52 +1118,192 @@ async function refute(fen, uci) {
     if (!m) break;
     moves.push(m);
   }
-  return { line: moves.map(m => m.san), reason: describeRefutation(moves, e), eval: e };
+  return { line: moves.map(m => m.san), eval: e };
 }
 
-function describeRefutation(moves, e) {
-  const reply = moves[0];
-  if (!reply) return '';
-  if (reply.san.endsWith('#')) return `${reply.san}, checkmate`;
-  // e.g. "Qxf7+ (takes your pawn, with check), and forces checkmate in 2"
-  const what = [];
-  if (reply.captured) what.push(`takes your ${PIECE_NAME[reply.captured]}`);
-  if (reply.san.endsWith('+')) what.push('with check');
-  let text = reply.san + (what.length ? ` (${what.join(', ')})` : '');
-  // Quiet reply: the damage shows up a move later -- find the opponent's first capture.
-  if (!reply.captured) {
-    const later = moves.find((m, i) => i % 2 === 0 && i > 0 && m.captured);
-    if (later) text += `, then ${later.san} takes your ${PIECE_NAME[later.captured]}`;
-  }
-  if (e.mate !== undefined && e.mate < 0 && -e.mate > 1) text += `, and forces checkmate in ${-e.mate}`;
-  return text;
+// --- Play as Your Opponent -------------------------------------------------------
+// After a wrong move (or "Test this move" on a candidate once solved) the player plays the other
+// side to see what the move allows. Practice only: none of it is an attempt, rating, streak, HP, XP
+// or catch. The engine verifies the danger before a review is offered; anything uncertain gets the
+// ordinary "Try again". Opponent moves never reach judgeMove().
+const OPP_MIN_LOSS = 200;      // centipawns the tried move must cost against the best move
+const OPP_MIN_GAIN = 150;      // centipawns a reply must gain the opponent, compared with the best move
+const OPP_MAX_OFFERS = 2;      // automatic offers per player per session (one page session)
+const OPP_MAX_WRONG = 3;       // wrong replies before we go back to the puzzle
+const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+let opp = null;                // the review on screen, or null
+let oppSeq = 0;                // bumps on every new attempt, puzzle or review; late engine answers are dropped
+let oppRepairId = null;        // puzzle id the player came back to after a review
+
+function oppStore() {
+  try { return JSON.parse(sessionStorage.getItem('fischer-opp-' + activeProfile)) || { n: 0, ids: [] }; }
+  catch (e) { return { n: 0, ids: [] }; }
+}
+function oppSaveStore(st) {
+  try { sessionStorage.setItem('fischer-opp-' + activeProfile, JSON.stringify(st)); } catch (e) { /* private mode */ }
+}
+function materialOf(g, color) {
+  let t = 0;
+  g.board().forEach(row => row.forEach(sq => { if (sq && sq.color === color) t += PIECE_VALUE[sq.type]; }));
+  return t;
 }
 
-// Pre-solve: after a wrong move, say what the opponent would answer (not what the right move is).
-let puzzleToken = 0;
-async function explainWrong(p, move) {
-  const token = puzzleToken, uci = moveUci(move);
+// Does `uci` (tried from `fen`) cost the mover real material? e = evalAfter(fen, uci), refScore = the best
+// move's score. Needs a 200 cp loss and a net loss of 2+ points of material in the engine's first 4 plies.
+// Mate lines and equal exchanges are not reviewed. Returns {reply} or null.
+function dangerFromEval(fen, uci, e, refScore) {
+  if (!e || e.mate !== undefined) return null;
+  if (refScore - asScore(e) < OPP_MIN_LOSS) return null;
+  const g = new Chess(fen), me = g.turn(), them = me === 'w' ? 'b' : 'w';
+  if (!toMove(g, uci)) return null;
+  const net = () => materialOf(g, me) - materialOf(g, them);
+  const before = net();
+  let played = 0;
+  for (const u of (e.pv || []).slice(0, 4)) { if (!toMove(g, u)) break; played++; }
+  if (!played || before - net() < 2) return null;
+  return { reply: e.pv[0] };
+}
+
+async function oppMaybeOffer(p, move) {
+  if (p.battle || opp || !activeProfile || attempts >= 2) return;   // the third miss keeps its own message
+  const st = oppStore();
+  if (st.n >= OPP_MAX_OFFERS || st.ids.includes(p.id)) return;
+  const seq = ++oppSeq, uci = moveUci(move), at = attempts + 1;   // judgeMove counts this miss right after we return
   try {
-    const r = await refute(p.fen, uci);
-    if (!r || token !== puzzleToken || !r.reason) return;
-    chatMsg(`Why not ${move.san}? Your opponent answers ${r.reason}.`, 'sys');
-    const c = candidates.find(c => c.uci === uci);
-    if (c) { c.why = r; renderCandidates(); }
-  } catch (err) { /* engine unavailable: the "Try again" message still stands */ }
+    await initGradeWorker();
+    const ref = asScore(await evalAfter(p.fen, p.solution_uci));
+    const e = await evalAfter(p.fen, uci);
+    if (seq !== oppSeq || solved || opp || current !== p || attempts !== at) return;   // a later try makes the offer stale
+    if (!dangerFromEval(p.fen, uci, e, ref)) return;
+    const g = new Chess(p.fen);
+    if (!toMove(g, uci)) return;
+    st.n++; st.ids.push(p.id); oppSaveStore(st);
+    pauseThink();
+    opp = oppNew('wrong_move', p, uci, g.fen(), ref);
+    board.position(opp.fenAfter);        // the tried move stays on the board
+    oppShow('offer');
+  } catch (err) { /* engine unavailable: the ordinary "Try again" stands */ }
 }
 
-// Post-solve: put the candidate + refutation on the board; → steps through the reply.
-function showRefutation(i) {
+function oppNew(source, p, uci, fenAfter, ref) {
+  const fb = document.getElementById('feedback');
+  const o = { step: 'offer', source, p, uci, fenAfter, ref, wrong: 0, saved: game, fb: { text: fb.textContent, cls: fb.className } };
+  o.rid = fetch(`/api/db/puzzles/${p.id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tried_uci: uci, source }) }).then(r => r.json()).then(d => d.review_id || null).catch(() => null);
+  return o;
+}
+
+function oppTestCandidate(i) {
   const c = candidates[i], p = current;
-  if (!solved || !c || !c.why) return;
-  game = new Chess(p.fen);
-  const m = toMove(game, c.uci);
-  if (!m) return;
-  moveHistory = [m.san];
-  redoStack = c.why.line.slice().reverse();  // forward-btn pops from the end
+  if (opp || !solved || !c || !c.testable || !p) return;
+  const g = new Chess(p.fen);
+  if (!toMove(g, c.uci)) return;
+  opp = oppNew('candidate', p, c.uci, g.fen(), c.ref);
+  oppStartPlay();
+  renderCandidates();
+}
+
+function oppStartPlay() {
+  game = new Chess(opp.fenAfter);
+  board.position(opp.fenAfter);
+  tapClear();
+  opp.step = 'play';
+  oppShow('play');
+}
+
+function oppShow(step) { opp.step = step; oppRender(); }
+
+function oppRender() {
+  const el = document.getElementById('opp-card');
+  if (!opp) { el.style.display = 'none'; el.innerHTML = ''; renderThinkMeter(); return; }
+  const hurt = opp.p.turn === 'white' ? 'White' : 'Black';
+  const back = opp.source === 'candidate' ? 'Back to the list' : 'Back to my puzzle';
+  const later = opp.source === 'wrong_move' ? '<button data-opp="later">Later</button>' : '';
+  let title, body = '', btns;
+  switch (opp.step) {
+    case 'offer':
+      title = 'Let\'s test your move.'; body = 'See what happens if you were the opponent.';
+      btns = '<button data-opp="test" class="primary">Test it</button><button data-opp="decline">Not now</button>'; break;
+    case 'judge':
+      title = 'Checking your move…'; btns = ''; break;
+    case 'wrong':
+      title = 'Not that one. Try another move.'; btns = `<button data-opp="back">${back}</button>${later}`; break;
+    case 'correct':
+      title = 'Yes! That\'s what your opponent could do.';
+      btns = opp.source === 'candidate' ? '<button data-opp="done" class="primary">Back to the list</button>'
+                                        : '<button data-opp="done" class="primary">Try my puzzle again</button>'; break;
+    default:
+      title = `Now you're the opponent. Find a move that hurts ${hurt}.`; btns = `<button data-opp="back">${back}</button>${later}`;
+  }
+  el.innerHTML = `${body ? '<p>' + body + '</p>' : ''}<div class="opp-btns">${btns}</div>`;
+  el.style.display = '';
+  renderThinkMeter();
+  showFeedback(title, opp.step === 'correct' ? 'correct' : opp.step === 'wrong' ? 'wrong' : 'info');
+}
+
+document.getElementById('opp-card').addEventListener('click', e => {
+  const b = e.target.closest('button[data-opp]');
+  if (!b || !opp) return;
+  const act = b.dataset.opp;
+  if (act === 'test') oppStartPlay();
+  else if (act === 'decline') oppClose('declined');
+  else if (act === 'back') oppClose('gave_up');
+  else if (act === 'done') oppClose('correct');
+  else if (act === 'later') { oppClose('later'); document.getElementById('bookmark-btn').click(); }
+});
+
+function oppAttempt(src, tgt, promo) {
+  const move = game.move({ from: src, to: tgt, promotion: promo });
+  if (!move) return 'snapback';
+  oppShow('judge');
+  oppJudge(move, ++oppSeq);
+}
+
+async function oppJudge(move, seq) {
+  const o = opp, uci = moveUci(move);
+  let ok = false, failed = false;
+  if (game.in_checkmate()) ok = true;
+  else if (!game.game_over()) {
+    try { await initGradeWorker(); ok = asScore(await evalAfter(o.fenAfter, uci)) + o.ref >= OPP_MIN_GAIN; }
+    catch (err) { failed = true; }
+  }
+  if (opp !== o || seq !== oppSeq) return;
+  if (failed) { chatMsg('The engine is not available right now.', 'sys'); oppClose('gave_up'); return; }
+  if (ok) { oppShow('correct'); return; }
+  game.undo();
+  board.position(o.fenAfter);
+  o.wrong++;
+  if (o.wrong >= OPP_MAX_WRONG) { chatMsg('Let\'s go back to your puzzle.', 'sys'); oppClose('gave_up'); return; }
+  oppShow('wrong');
+}
+
+// Finish the review: log how it ended, put the puzzle's own position back.
+function oppClose(outcome) {
+  if (!opp) return;
+  const o = opp;
+  opp = null; oppSeq++;
+  o.rid.then(id => { if (id) fetch(`/api/db/reviews/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ outcome, wrong_tries: o.wrong }) }).catch(() => {}); });
+  game = o.saved;
   board.position(game.fen());
-  chatMsg(`Showing ${m.san}. Press → (or Forward) to see ${c.why.line[0]} and what follows.`, 'sys');
-  if (engineOn) startAnalysis();
+  tapClear();
+  oppRender();
+  if (o.source === 'candidate') { showFeedback(o.fb.text, o.fb.cls); renderCandidates(); return; }
+  if (outcome === 'correct') oppRepairId = o.p.id;
+  showFeedback('Try again: find the best move for ' + o.p.turn, 'info');
+  resumeThink();
+}
+
+// A new puzzle, player or sign-off: drop any review without touching the new board.
+function oppReset() {
+  oppSeq++;
+  if (opp) {
+    const o = opp; opp = null;
+    o.rid.then(id => { if (id) fetch(`/api/db/reviews/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ outcome: 'gave_up', wrong_tries: o.wrong }) }).catch(() => {}); });
+  }
+  const el = document.getElementById('opp-card');
+  if (el) { el.style.display = 'none'; el.innerHTML = ''; }
 }
 
 async function reviewCandidates(p) {
@@ -1191,10 +1326,11 @@ async function reviewCandidates(p) {
     await initGradeWorker();
     const ref = asScore(await evalAfter(p.fen, p.solution_uci));
     for (const c of toGrade) {
-      const r = c.why || await refute(p.fen, c.uci);  // reuse the pre-solve explanation if any
+      const r = await refute(p.fen, c.uci);
       if (!r) { c.verdict = { cls: 'bad', text: '✗ not best' }; continue; }
-      c.why = r;
       const e = r.eval;
+      c.ref = ref;
+      c.testable = !!dangerFromEval(p.fen, c.uci, e, ref);   // "Test this move" only when the danger is verified
       if (e.mate !== undefined && e.mate < 0) c.verdict = { cls: 'bad', text: `✗ allows mate in ${-e.mate}` };
       else {
         const loss = Math.max(0, ref - asScore(e)) / 100;
@@ -2697,6 +2833,7 @@ document.getElementById('counter-input').addEventListener('keydown', function(e)
   if (e.key === 'Enter') { this.blur(); }
 });
 document.getElementById('hint-btn').addEventListener('click', () => {
+  if (opp) return;
   const p = current;
   if (!p) return;
   if (!solved) hintUsed = true;  // a hinted solve doesn't earn the deep-think bonus
@@ -2713,7 +2850,11 @@ setCandidateMode(candidateMode);  // restore the saved preference
 document.getElementById('bookmark-btn').addEventListener('click', async () => {
   const p = current;
   if (!p) return;
-  if (p.battle) { chatMsg('Battle puzzles can\'t be bookmarked. Use 🎯 New battle puzzle for another.', 'sys'); return; }
+  if (p.battle) {   // stays on the board: the battle goes on, the saved copy waits in the personal queue
+    await setPuzzleStatus(p.id, 'bookmarked');
+    chatMsg('Saved to Worth a 2nd Look.', 'sys');
+    return;
+  }
   await setPuzzleStatus(p.id, 'bookmarked');
   p.status = 'bookmarked';
   // Move to end of queue instead of removing (re-adds it if a first-try solve archived it)
@@ -2728,6 +2869,7 @@ $(window).resize(() => board.resize());
 
 function handleChatMove() {
   if (current && current.waiting) return;
+  if (opp) { document.getElementById('chat-input').value = ''; chatMsg('Use the board for this one.', 'sys'); return; }
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   input.value = '';
@@ -3028,6 +3170,7 @@ function loadUsers() {
 }
 
 function loginUser(username) {
+  oppReset();
   activeProfile = username;
   localStorage.setItem('fischer_user', username);
   document.getElementById('user-select-panel').style.display = 'none';
@@ -3044,6 +3187,7 @@ function loginUser(username) {
 }
 
 function signOff() {
+  oppReset();
   activeProfile = null;
   tourLast = null;
   localStorage.removeItem('fischer_user');
