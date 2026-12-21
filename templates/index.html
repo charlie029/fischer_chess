@@ -1126,7 +1126,6 @@ async function refute(fen, uci) {
 // side to see what the move allows. Practice only: none of it is an attempt, rating, streak, HP, XP
 // or catch. The engine verifies the danger before a review is offered; anything uncertain gets the
 // ordinary "Try again". Opponent moves never reach judgeMove().
-const OPP_MIN_LOSS = 100;      // centipawns the tried move must cost against the best move
 const OPP_SLACK = 50;          // a reply is right when it keeps the opponent within this of the engine's best reply
 const OPP_MAX_OFFERS = 2;      // automatic offers per player per session (one page session)
 const OPP_MAX_WRONG = 3;       // wrong replies before we go back to the puzzle
@@ -1142,13 +1141,12 @@ function oppSaveStore(st) {
   try { sessionStorage.setItem('fischer-opp-' + activeProfile, JSON.stringify(st)); } catch (e) { /* private mode */ }
 }
 
-// Does `uci` (tried from `fen`) give the opponent something to find? e = evalAfter(fen, uci) from the
-// mover's side, refScore = the best move's score. The tried move must cost OPP_MIN_LOSS against the best
-// move. Returns {reply, after} (after = the opponent's best score after the tried move) or null.
+// Can the opponent be played after `uci` (any move that isn't the puzzle's answer)? e = evalAfter(fen, uci)
+// from the mover's side. Returns {reply, after} (after = the mover's score after the engine's best reply),
+// or null when the move ends the game or the engine gave no reply.
 function dangerFromEval(fen, uci, e, refScore) {
   if (!e || !(e.pv && e.pv.length)) return null;
   const after = asScore(e);
-  if (refScore - after < OPP_MIN_LOSS) return null;
   const g = new Chess(fen);
   if (!toMove(g, uci) || g.game_over()) return null;
   return { reply: e.pv[0], after };
@@ -1255,10 +1253,10 @@ async function oppJudge(move, seq) {
   let ok = false, failed = false;
   if (game.in_checkmate()) ok = true;
   else if (!game.game_over()) {
-    try {   // right if the opponent keeps nearly all of what the engine's best reply would win
+    try {   // right if the reply is about as good for the opponent as the engine's best reply
       await initGradeWorker();
       const best = -o.after, got = asScore(await evalAfter(o.fenAfter, uci));
-      ok = got >= best - Math.max(OPP_SLACK, (best + o.ref) * 0.25);
+      ok = got >= best - Math.max(OPP_SLACK, Math.max(0, best + o.ref) * 0.25);
     }
     catch (err) { failed = true; }
   }
