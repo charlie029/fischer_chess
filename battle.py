@@ -248,13 +248,15 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
     """
     if not isinstance(attempt, dict):
         return None
-    row = conn.execute("SELECT user_id, tactics, lichess_id FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
+    row = conn.execute("SELECT user_id, tactics, lichess_id, second_look FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
     if not row or not row["lichess_id"]:
         return None   # only battle puzzles fight; the player's own puzzles never do
     user_id = row["user_id"]
     st = active_battle(conn, user_id)
     if not st:
         return None
+    if row["second_look"] and st.get("current") != puzzle_id:
+        return None   # a puzzle replayed from Worth a 2nd Look never fights
     # Tag the attempt the caller just logged with this battle, for the stats.
     conn.execute("UPDATE puzzle_attempts SET battle_id = ? WHERE id = (SELECT MAX(id) FROM puzzle_attempts "
                  "WHERE user_id = ? AND puzzle_id = ?) AND battle_id IS NULL", (st["id"], user_id, puzzle_id))

@@ -9,6 +9,7 @@ from flask import Flask, render_template, jsonify, request
 from stats import generate_stats_for_file, analyze_puzzle_tactics, build_player_stats, STATS_DIR
 import db
 import puzzle_filters
+import reviews
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('FISCHER_SECRET_KEY', 'change-me-in-production-' + str(os.getpid()))
@@ -592,6 +593,9 @@ def api_db_puzzle_queue(username):
     if not user:
         return jsonify({"error": "User not found"}), 404
     puzzles = [dict(p) for p in db.get_queue_puzzles(user["id"])]
+    for p in puzzles:
+        if p["status"] == "battle":     # a battle puzzle saved to Worth a 2nd Look
+            p["status"] = "bookmarked"
     return jsonify(puzzles)
 
 
@@ -606,6 +610,24 @@ def api_db_update_puzzle_status(puzzle_id):
     return jsonify({"ok": True, "new_badges": result["new_badges"] or [], "caught": result["caught"],
                     "egg": result["egg"], "deep_think": result["deep_think"],
                     "kotov": result["kotov"], "battle": result.get("battle")})
+
+
+@app.route("/api/db/puzzles/<int:puzzle_id>/review", methods=["POST"])
+def api_db_review_start(puzzle_id):
+    data = request.get_json() or {}
+    try:
+        return jsonify({"ok": True, **reviews.start(puzzle_id, data.get("tried_uci"), data.get("source"))})
+    except reviews.ReviewError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/api/db/reviews/<int:review_id>", methods=["PUT"])
+def api_db_review_update(review_id):
+    data = request.get_json() or {}
+    try:
+        return jsonify({"ok": True, **reviews.update(review_id, data.get("outcome"), data.get("wrong_tries"))})
+    except reviews.ReviewError as e:
+        return jsonify({"error": str(e)}), 400
 
 
 @app.route("/api/db/puzzles/<int:puzzle_id>/attempt", methods=["POST"])

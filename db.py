@@ -164,6 +164,23 @@ def init_db():
     puzzle_cols = [r[1] for r in conn.execute("PRAGMA table_info(puzzles)").fetchall()]
     if "lichess_id" not in puzzle_cols:
         conn.execute("ALTER TABLE puzzles ADD COLUMN lichess_id TEXT")
+    # 1 = a battle puzzle saved to Worth a 2nd Look (status stays 'battle', so it never pays rewards).
+    if "second_look" not in puzzle_cols:
+        conn.execute("ALTER TABLE puzzles ADD COLUMN second_look INTEGER NOT NULL DEFAULT 0")
+    # Play as Your Opponent: one row per review the player started (see reviews.py).
+    conn.execute("""CREATE TABLE IF NOT EXISTS opponent_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        puzzle_id INTEGER NOT NULL,
+        tried_uci TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'wrong_move',
+        outcome TEXT NOT NULL DEFAULT 'offered',
+        wrong_tries INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_user ON opponent_reviews(user_id)")
 
     # Partner Pokémon (see partner.py). XP is kept per species so swapping partners never
     # loses growth. The log makes XP once-per-puzzle.
@@ -570,8 +587,10 @@ def get_queue_puzzles(user_id):
                    g.event as game_event, g.result as game_result
             FROM puzzles p LEFT JOIN games g ON p.game_id = g.id
             WHERE p.user_id = ? AND (p.status IN ('active', 'bookmarked')
-                                     OR (p.status = 'solved_retry' AND p.retry_done = 0))
-            ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'bookmarked' THEN 1 WHEN 'solved_retry' THEN 2 END,
+                                     OR (p.status = 'solved_retry' AND p.retry_done = 0)
+                                     OR (p.status = 'battle' AND p.second_look = 1))
+            ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'bookmarked' THEN 1 WHEN 'battle' THEN 1
+                                   WHEN 'solved_retry' THEN 2 END,
                      CASE WHEN p.status = 'solved_retry' THEN p.solved_at END, p.created_at
         """, (user_id,)).fetchall()
     finally:
@@ -715,6 +734,14 @@ def update_puzzle_status(puzzle_id, status, attempt=None):
             # so it can't count as a solve for badges, streaks, catches or partner XP.
             bonus = {"new_badges": [], "caught": None, "egg": None, "battle": None,
                      **_NO_BONUS}
+            # Worth a 2nd Look for a battle puzzle: a flag, never a status change, so it stays unrewarded.
+            if status == "bookmarked":
+                conn.execute("UPDATE puzzles SET second_look = 1 WHERE id = ?", (puzzle_id,))
+                conn.commit()
+                return bonus
+            if status in ("archived", "active") or status in ("solved_first_try", "solved_retry"):
+                conn.execute("UPDATE puzzles SET second_look = 0 WHERE id = ?", (puzzle_id,))
+                conn.commit()
             if status in ("solved_first_try", "solved_retry") and attempt:
                 bonus.update(_insert_attempt(conn, puzzle_id, attempt))
                 from battle import on_attempt
