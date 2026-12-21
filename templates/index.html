@@ -1127,7 +1127,6 @@ async function refute(fen, uci) {
 // or catch. The engine verifies the danger before a review is offered; anything uncertain gets the
 // ordinary "Try again". Opponent moves never reach judgeMove().
 const OPP_SLACK = 50;          // a reply is right when it keeps the opponent within this of the engine's best reply
-const OPP_MAX_OFFERS = 2;      // automatic offers per player per session (one page session)
 const OPP_MAX_WRONG = 3;       // wrong replies before we go back to the puzzle
 let opp = null;                // the review on screen, or null
 let oppSeq = 0;                // bumps on every new attempt, puzzle or review; late engine answers are dropped
@@ -1155,7 +1154,7 @@ function dangerFromEval(fen, uci, e, refScore) {
 async function oppMaybeOffer(p, move) {
   if (p.battle || opp || !activeProfile || attempts >= 2) return;   // the third miss keeps its own message
   const st = oppStore();
-  if (st.n >= OPP_MAX_OFFERS || st.ids.includes(p.id)) return;
+  if (st.ids.includes(p.id)) return;   // one offer per puzzle per tab
   const seq = ++oppSeq, uci = moveUci(move), at = attempts + 1;   // judgeMove counts this miss right after we return
   try {
     await initGradeWorker();

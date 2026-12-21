@@ -296,7 +296,7 @@ scenario('opp-review', 'Play as Your Opponent: a wrong move offers a test, wrong
   return { detail: 'offer, wrong reply, right reply, back to the puzzle, solved; 1 attempt only', shots };
 });
 
-scenario('opp-leave', 'Play as Your Opponent: leaving mid-review restores normal play; Not now and the 2-offer limit hold', async page => {
+scenario('opp-leave', 'Play as Your Opponent: leaving mid-review restores normal play; Not now and the one-offer-per-puzzle rule hold', async page => {
   await oppSetup(page);
   await page.fill('#chat-input', 'g3'); await page.click('#chat-send');
   await waitCard(page, "Let's test your move");
