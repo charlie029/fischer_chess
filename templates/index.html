@@ -807,7 +807,7 @@ function judgeMove(move) {
   Pet.wrong(attempts + 1);
   markCandidateTried(move);
   if (p.played && move.san === p.played) chatMsg('That\'s the move you played in the game. Look again: what does your opponent do next?', 'sys');
-  if (!p.battle) oppMaybeOffer(p, move);   // may offer to play the opponent's side (Play as Your Opponent)
+  if (!(p.battle && p.step > 0)) oppMaybeOffer(p, move);   // Play as Your Opponent (a battle line only on its first move)
   attempts++;
   game.undo();
   // After 3 misses, stay on the puzzle: the player can keep trying or move on with Next.
@@ -1145,7 +1145,7 @@ function dangerFromEval(fen, uci, e, refScore) {
 }
 
 async function oppMaybeOffer(p, move) {
-  if (p.battle || opp || !activeProfile || attempts >= 2) return;   // the third miss keeps its own message
+  if (opp || !activeProfile || attempts >= 2 || (p.battle && p.step > 0)) return;   // the third miss keeps its own message
   const seq = ++oppSeq, uci = moveUci(move), at = attempts + 1;   // judgeMove counts this miss right after we return
   oppPending++;
   try {

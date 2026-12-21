@@ -48,7 +48,7 @@ const puzzleReady = page => page.waitForFunction(() => puzzles.length > 0 && gam
 async function wrongMove(page, k) {
   await page.waitForFunction(() => !(current && current.waiting), null, { timeout: 10000 });
   await page.waitForFunction(() => !oppPending, null, { timeout: 90000 });   // let a Play as Your Opponent check finish
-  await page.evaluate(() => { if (opp) oppClose('declined'); });
+  await page.evaluate(() => { if (opp) { window.__oppSeen = (window.__oppSeen || 0) + 1; oppClose('declined'); } });
   const san = await page.evaluate(k => {
     const p = puzzles[idx];
     const good = [p.solution_uci, ...(p.acceptable_uci || []), p.line && p.line[p.step]].filter(Boolean);
@@ -245,6 +245,7 @@ scenario('battle-three-miss', 'Battle: 3 wrong moves keep the same battle puzzle
   check(s.id === start.id, `board switched battle puzzle (${start.id} -> ${s.id})`);
   check(/Keep trying/.test(s.feedback), `feedback says: ${s.feedback}`);
   check(/2nd Look/.test(s.feedback), `feedback should say it was saved to Worth a 2nd Look: ${s.feedback}`);
+  check(await page.evaluate(() => window.__oppSeen || 0) >= 1, 'no Play as Your Opponent offer on the battle puzzle');
   const queue = await page.evaluate(async () => (await (await fetch(`/api/db/users/${activeProfile}/puzzle-queue`)).json()).map(p => [p.id, p.status]));
   check(queue.some(([id, st]) => id === start.id && st === 'bookmarked'), `battle puzzle #${start.id} is not in the personal queue as bookmarked`);
   const hp = b ? `${b.status}, partner HP ${b.hp}/${b.maxHp}, foe hits ${b.foeAttack}` : 'battle over';
