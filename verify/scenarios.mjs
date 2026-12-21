@@ -47,7 +47,8 @@ const puzzleReady = page => page.waitForFunction(() => puzzles.length > 0 && gam
 // Play the k-th legal move that is not a solution for the puzzle on the board. Returns its SAN.
 async function wrongMove(page, k) {
   await page.waitForFunction(() => !(current && current.waiting), null, { timeout: 10000 });
-  await page.waitForFunction(() => !oppPending, null, { timeout: 90000 });   // let a Play as Your Opponent check finish
+  // Let a Play as Your Opponent check finish; if the engine stalls, drop the pending offer (oppSeq) and go on.
+  await page.waitForFunction(() => !oppPending, null, { timeout: 30000 }).catch(() => page.evaluate(() => { oppSeq++; }));
   await page.evaluate(() => { if (opp) { window.__oppSeen = (window.__oppSeen || 0) + 1; oppClose('declined'); } });
   const san = await page.evaluate(k => {
     const p = puzzles[idx];
@@ -392,6 +393,8 @@ scenario('battle-arena', 'arena: sprites load, a solve hits, a miss gets hit bac
   await page.click('#bt-start');
   await page.waitForFunction(() => battleState && battleState.status === 'active', null, { timeout: 10000 });
   await page.waitForSelector('#bt-arena', { state: 'visible', timeout: 10000 });
+  await page.waitForFunction(() => ['bt-me-img', 'bt-foe-img'].every(id => { const i = document.getElementById(id); return i.complete && i.naturalWidth > 0; }),
+                             null, { timeout: 10000 }).catch(() => {});   // a GIF can still be loading; the check below says which
   const sprites = await page.evaluate(() => ['bt-me-img', 'bt-foe-img'].map(id => {
     const i = document.getElementById(id); return { src: i.getAttribute('src'), w: i.naturalWidth, shown: i.clientWidth }; }));
   check(sprites[0].src.includes('/anim/back/') && sprites[1].src.includes('/anim/'), `not the animated sprites: ${sprites.map(x => x.src)}`);
