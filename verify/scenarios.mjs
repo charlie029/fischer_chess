@@ -47,7 +47,8 @@ const puzzleReady = page => page.waitForFunction(() => puzzles.length > 0 && gam
 // Play the k-th legal move that is not a solution for the puzzle on the board. Returns its SAN.
 async function wrongMove(page, k) {
   await page.waitForFunction(() => !(current && current.waiting), null, { timeout: 10000 });
-  await page.evaluate(() => { if (opp) oppClose('declined'); });   // a Play as Your Opponent offer may have arrived
+  await page.waitForFunction(() => !oppPending, null, { timeout: 90000 });   // let a Play as Your Opponent check finish
+  await page.evaluate(() => { if (opp) oppClose('declined'); });
   const san = await page.evaluate(k => {
     const p = puzzles[idx];
     const good = [p.solution_uci, ...(p.acceptable_uci || []), p.line && p.line[p.step]].filter(Boolean);
@@ -296,16 +297,16 @@ scenario('opp-review', 'Play as Your Opponent: a wrong move offers a test, wrong
   return { detail: 'offer, wrong reply, right reply, back to the puzzle, solved; 1 attempt only', shots };
 });
 
-scenario('opp-leave', 'Play as Your Opponent: leaving mid-review restores normal play; Not now and the one-offer-per-puzzle rule hold', async page => {
+scenario('opp-leave', 'Play as Your Opponent: leaving mid-review restores normal play; Not now restores, a second miss is offered again', async page => {
   await oppSetup(page);
   await page.fill('#chat-input', 'g3'); await page.click('#chat-send');
   await waitCard(page, "Let's test your move");
   await page.click('#opp-card button[data-opp=decline]');
   check(await page.evaluate(() => !opp && game.fen()) === OPP_FEN, 'Not now did not restore the puzzle');
-  await page.fill('#chat-input', 'g3'); await page.click('#chat-send');     // same position: no second offer
-  await page.waitForTimeout(6000);
-  check(await page.evaluate(() => !opp), 'a second offer appeared for the same position');
-  await page.evaluate(() => { sessionStorage.clear(); loadPuzzle(); });
+  await page.fill('#chat-input', 'Qd1'); await page.click('#chat-send');    // second miss on the same puzzle: offered again
+  await waitCard(page, "Let's test your move");
+  await page.click('#opp-card button[data-opp=decline]');
+  await page.evaluate(() => loadPuzzle());
   await page.fill('#chat-input', 'g3'); await page.click('#chat-send');
   await waitCard(page, "Let's test your move");
   await page.click('#opp-card button[data-opp=test]');
@@ -313,7 +314,7 @@ scenario('opp-leave', 'Play as Your Opponent: leaving mid-review restores normal
   await page.evaluate(() => { if (puzzles.length > 1) { idx = (idx + 1) % puzzles.length; loadPuzzle(); } });
   const s = await page.evaluate(() => ({ opp: !!opp, card: document.getElementById('opp-card').style.display, fen: game.fen(), expected: puzzles[idx].fen }));
   check(!s.opp && s.card === 'none' && s.fen === s.expected, `stale review left behind: ${JSON.stringify(s)}`);
-  return { detail: 'Not now restores, no repeat offer, switching puzzle clears the review', shots: [await shot(page, 'opp-leave')] };
+  return { detail: 'Not now restores, second miss offered again, switching puzzle clears the review', shots: [await shot(page, 'opp-leave')] };
 });
 
 scenario('opp-candidates', 'Candidate Moves: no written explanation; after solving a bad candidate has Test this move', async page => {

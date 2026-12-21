@@ -1130,15 +1130,8 @@ const OPP_SLACK = 50;          // a reply is right when it keeps the opponent wi
 const OPP_MAX_WRONG = 3;       // wrong replies before we go back to the puzzle
 let opp = null;                // the review on screen, or null
 let oppSeq = 0;                // bumps on every new attempt, puzzle or review; late engine answers are dropped
-let oppRepairId = null;        // puzzle id the player came back to after a review
-
-function oppStore() {
-  try { return JSON.parse(sessionStorage.getItem('fischer-opp-' + activeProfile)) || { n: 0, ids: [] }; }
-  catch (e) { return { n: 0, ids: [] }; }
-}
-function oppSaveStore(st) {
-  try { sessionStorage.setItem('fischer-opp-' + activeProfile, JSON.stringify(st)); } catch (e) { /* private mode */ }
-}
+let oppRepairId = null;
+let oppPending = 0;            // offers still being checked by the engine (read by verify/scenarios.mjs)        // puzzle id the player came back to after a review
 
 // Can the opponent be played after `uci` (any move that isn't the puzzle's answer)? e = evalAfter(fen, uci)
 // from the mover's side. Returns {reply, after} (after = the mover's score after the engine's best reply),
@@ -1153,9 +1146,8 @@ function dangerFromEval(fen, uci, e, refScore) {
 
 async function oppMaybeOffer(p, move) {
   if (p.battle || opp || !activeProfile || attempts >= 2) return;   // the third miss keeps its own message
-  const st = oppStore();
-  if (st.ids.includes(p.id)) return;   // one offer per puzzle per tab
   const seq = ++oppSeq, uci = moveUci(move), at = attempts + 1;   // judgeMove counts this miss right after we return
+  oppPending++;
   try {
     await initGradeWorker();
     const ref = asScore(await evalAfter(p.fen, p.solution_uci));
@@ -1165,12 +1157,12 @@ async function oppMaybeOffer(p, move) {
     if (!d) return;
     const g = new Chess(p.fen);
     if (!toMove(g, uci)) return;
-    st.n++; st.ids.push(p.id); oppSaveStore(st);
     pauseThink();
     opp = oppNew('wrong_move', p, uci, g.fen(), ref, d.after);
     board.position(opp.fenAfter);        // the tried move stays on the board
     oppShow('offer');
   } catch (err) { /* engine unavailable: the ordinary "Try again" stands */ }
+  finally { oppPending--; }
 }
 
 function oppNew(source, p, uci, fenAfter, ref, after) {
