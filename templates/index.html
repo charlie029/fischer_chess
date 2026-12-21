@@ -1126,11 +1126,10 @@ async function refute(fen, uci) {
 // side to see what the move allows. Practice only: none of it is an attempt, rating, streak, HP, XP
 // or catch. The engine verifies the danger before a review is offered; anything uncertain gets the
 // ordinary "Try again". Opponent moves never reach judgeMove().
-const OPP_MIN_LOSS = 200;      // centipawns the tried move must cost against the best move
-const OPP_MIN_GAIN = 150;      // centipawns a reply must gain the opponent, compared with the best move
+const OPP_MIN_LOSS = 100;      // centipawns the tried move must cost against the best move
+const OPP_SLACK = 50;          // a reply is right when it keeps the opponent within this of the engine's best reply
 const OPP_MAX_OFFERS = 2;      // automatic offers per player per session (one page session)
 const OPP_MAX_WRONG = 3;       // wrong replies before we go back to the puzzle
-const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 let opp = null;                // the review on screen, or null
 let oppSeq = 0;                // bumps on every new attempt, puzzle or review; late engine answers are dropped
 let oppRepairId = null;        // puzzle id the player came back to after a review
@@ -1142,26 +1141,17 @@ function oppStore() {
 function oppSaveStore(st) {
   try { sessionStorage.setItem('fischer-opp-' + activeProfile, JSON.stringify(st)); } catch (e) { /* private mode */ }
 }
-function materialOf(g, color) {
-  let t = 0;
-  g.board().forEach(row => row.forEach(sq => { if (sq && sq.color === color) t += PIECE_VALUE[sq.type]; }));
-  return t;
-}
 
-// Does `uci` (tried from `fen`) cost the mover real material? e = evalAfter(fen, uci), refScore = the best
-// move's score. Needs a 200 cp loss and a net loss of 2+ points of material in the engine's first 4 plies.
-// Mate lines and equal exchanges are not reviewed. Returns {reply} or null.
+// Does `uci` (tried from `fen`) give the opponent something to find? e = evalAfter(fen, uci) from the
+// mover's side, refScore = the best move's score. The tried move must cost OPP_MIN_LOSS against the best
+// move. Returns {reply, after} (after = the opponent's best score after the tried move) or null.
 function dangerFromEval(fen, uci, e, refScore) {
-  if (!e || e.mate !== undefined) return null;
-  if (refScore - asScore(e) < OPP_MIN_LOSS) return null;
-  const g = new Chess(fen), me = g.turn(), them = me === 'w' ? 'b' : 'w';
-  if (!toMove(g, uci)) return null;
-  const net = () => materialOf(g, me) - materialOf(g, them);
-  const before = net();
-  let played = 0;
-  for (const u of (e.pv || []).slice(0, 4)) { if (!toMove(g, u)) break; played++; }
-  if (!played || before - net() < 2) return null;
-  return { reply: e.pv[0] };
+  if (!e || !(e.pv && e.pv.length)) return null;
+  const after = asScore(e);
+  if (refScore - after < OPP_MIN_LOSS) return null;
+  const g = new Chess(fen);
+  if (!toMove(g, uci) || g.game_over()) return null;
+  return { reply: e.pv[0], after };
 }
 
 async function oppMaybeOffer(p, move) {
@@ -1174,20 +1164,21 @@ async function oppMaybeOffer(p, move) {
     const ref = asScore(await evalAfter(p.fen, p.solution_uci));
     const e = await evalAfter(p.fen, uci);
     if (seq !== oppSeq || solved || opp || current !== p || attempts !== at) return;   // a later try makes the offer stale
-    if (!dangerFromEval(p.fen, uci, e, ref)) return;
+    const d = dangerFromEval(p.fen, uci, e, ref);
+    if (!d) return;
     const g = new Chess(p.fen);
     if (!toMove(g, uci)) return;
     st.n++; st.ids.push(p.id); oppSaveStore(st);
     pauseThink();
-    opp = oppNew('wrong_move', p, uci, g.fen(), ref);
+    opp = oppNew('wrong_move', p, uci, g.fen(), ref, d.after);
     board.position(opp.fenAfter);        // the tried move stays on the board
     oppShow('offer');
   } catch (err) { /* engine unavailable: the ordinary "Try again" stands */ }
 }
 
-function oppNew(source, p, uci, fenAfter, ref) {
+function oppNew(source, p, uci, fenAfter, ref, after) {
   const fb = document.getElementById('feedback');
-  const o = { step: 'offer', source, p, uci, fenAfter, ref, wrong: 0, saved: game, fb: { text: fb.textContent, cls: fb.className } };
+  const o = { step: 'offer', source, p, uci, fenAfter, ref, after, wrong: 0, saved: game, fb: { text: fb.textContent, cls: fb.className } };
   o.rid = fetch(`/api/db/puzzles/${p.id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ tried_uci: uci, source }) }).then(r => r.json()).then(d => d.review_id || null).catch(() => null);
   return o;
@@ -1198,7 +1189,7 @@ function oppTestCandidate(i) {
   if (opp || !solved || !c || !c.testable || !p) return;
   const g = new Chess(p.fen);
   if (!toMove(g, c.uci)) return;
-  opp = oppNew('candidate', p, c.uci, g.fen(), c.ref);
+  opp = oppNew('candidate', p, c.uci, g.fen(), c.ref, c.after);
   oppStartPlay();
   renderCandidates();
 }
@@ -1264,7 +1255,11 @@ async function oppJudge(move, seq) {
   let ok = false, failed = false;
   if (game.in_checkmate()) ok = true;
   else if (!game.game_over()) {
-    try { await initGradeWorker(); ok = asScore(await evalAfter(o.fenAfter, uci)) + o.ref >= OPP_MIN_GAIN; }
+    try {   // right if the opponent keeps nearly all of what the engine's best reply would win
+      await initGradeWorker();
+      const best = -o.after, got = asScore(await evalAfter(o.fenAfter, uci));
+      ok = got >= best - Math.max(OPP_SLACK, (best + o.ref) * 0.25);
+    }
     catch (err) { failed = true; }
   }
   if (opp !== o || seq !== oppSeq) return;
@@ -1329,8 +1324,9 @@ async function reviewCandidates(p) {
       const r = await refute(p.fen, c.uci);
       if (!r) { c.verdict = { cls: 'bad', text: '✗ not best' }; continue; }
       const e = r.eval;
-      c.ref = ref;
-      c.testable = !!dangerFromEval(p.fen, c.uci, e, ref);   // "Test this move" only when the danger is verified
+      const d = dangerFromEval(p.fen, c.uci, e, ref);
+      c.ref = ref; c.after = d ? d.after : null;
+      c.testable = !!d;   // "Test this move" only when the danger is verified
       if (e.mate !== undefined && e.mate < 0) c.verdict = { cls: 'bad', text: `✗ allows mate in ${-e.mate}` };
       else {
         const loss = Math.max(0, ref - asScore(e)) / 100;
