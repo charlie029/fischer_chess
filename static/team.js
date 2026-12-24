@@ -187,25 +187,23 @@ function teamBattleBind(b, opts = {}) {
   const after = Math.min(b.max_energy || 3, e + 1);
   const pips = '●'.repeat(e) + '○'.repeat((b.max_energy || 3) - e);
   const can = {pair: n >= 2 && after >= 2, trio: n >= 3 && after >= 3};
-  const eff = nx.kind === 'trio' ? 'trio' : nx.kind === 'pair' ? 'pair' : 'save';   // what the next solve will really do
   const btn = (mode, label, on, off, title) => `<button class="tm-mode ${on ? 'on' : ''}" data-mode="${mode}" aria-pressed="${on}" ${off ? 'disabled' : ''} title="${teamEsc(title)}">${label}</button>`;
-  const pend = teamWatchPending && teamWatchPending.bid === b.id ? teamWatchPending.combo : null;
-  let h = pend ? `<button id="tm-watch-btn" class="tm-watchbtn">▶ Watch ${teamEsc(pend.name)}${pend.new ? ' · New!' : ''}</button>` : '';
+  const pend = teamWatchPending && teamWatchPending.bid === b.id ? teamWatchPending : null;
+  const showBtn = pend && (pend.combo || !teamCalm());      // a single attack has nothing to replay with reduced motion
+  let h = showBtn ? `<button id="tm-watch-btn" class="tm-watchbtn">▶ Watch ${pend.combo ? teamEsc(pend.combo.name) + (pend.combo.new ? ' · New!' : '') : 'attack'}</button>` : '';
   h += `<div class="tm-energy"><span class="tm-en" role="meter" aria-label="Team energy" aria-valuemin="0" aria-valuemax="3" aria-valuenow="${e}">⚡ Energy ${e}/${b.max_energy || 3} <span aria-hidden="true">${pips}</span></span>
-    <span class="tm-modes">${btn('save', 'Save energy', eff === 'save', false, 'Normal attack, keep the energy')}
-    ${n >= 2 ? btn('pair', 'Pair · 2', eff === 'pair', !can.pair, can.pair ? 'Two teammates attack together' : 'A pair needs 2 energy after your next solve') : ''}
-    ${n >= 3 ? btn('trio', 'Trio · 3', eff === 'trio', !can.trio, can.trio ? 'The whole team attacks' : 'The team attack needs 3 energy after your next solve') : ''}</span></div>`;
-  if (eff === 'pair' && n === 3) {
+    <span class="tm-modes">${btn('save', 'Save energy', plan.mode === 'save', false, 'Normal attack, keep the energy')}
+    ${n >= 2 ? btn('pair', 'Pair · 2', plan.mode === 'pair', !can.pair, can.pair ? 'Two teammates attack together' : 'A pair needs 2 energy after your next solve') : ''}
+    ${n >= 3 ? btn('trio', 'Trio · 3', plan.mode === 'trio', !can.trio, can.trio ? 'The whole team attacks' : 'The team attack needs 3 energy after your next solve') : ''}</span></div>`;
+  if (plan.mode === 'pair' && n === 3) {
     h += '<div class="tm-pairs" role="group" aria-label="Which pair?">' + (b.pair_options || []).map(o => {
       const on = nx.members && nx.members.length === 2 && nx.members[0] === o.members[0] && nx.members[1] === o.members[1];
       return `<button class="tm-pairbtn ${on ? 'on' : ''}" data-pair="${o.members.join(',')}" aria-pressed="${on}">${teamEsc(team[o.members[0]].name)} + ${teamEsc(team[o.members[1]].name)} · ${teamEsc(o.name)}</button>`;
     }).join('') + '</div>';
   }
   const what = nx.name ? `<b>${teamEsc(nx.name)}</b> (${nx.kind === 'trio' ? 'whole team' : 'pair'}), energy ${e} → ${nx.energy_after}` : `Normal attack, energy ${e} → ${nx.energy_after != null ? nx.energy_after : after}`;
-  const hint = eff !== 'save' ? `<div class="tm-hint-line">⚡ A ${eff === 'trio' ? 'whole-team' : 'pair'} attack fires when you solve the next puzzle, then a purple <b>Watch</b> button appears. Tap <b>Save energy</b> to hold it back.</div>`
-    : (plan.mode === 'save' && (can.pair || can.trio)) ? `<div class="tm-hint-line">💾 Saving energy. Tap <b>${can.trio ? 'Trio · 3' : 'Pair · 2'}</b> to fire a team attack on your next solve instead.</div>` : '';
-  h += `<div class="tm-next" role="status" aria-live="polite">Next correct solve: ${what}</div>${hint}<div class="tm-dexrow"><button id="tm-dex2">ComboDex</button>
-    <small>Teammates: ${team.map(m => `${teamEsc(m.icon)} ${teamEsc(m.name)}`).join(' · ')}</small></div>`;
+  const hint = '';
+  h += `<div class="tm-next" role="status" aria-live="polite">Next correct solve: ${what}</div>${hint}<div class="tm-dexrow"><button id="tm-dex2">ComboDex</button></div>`;
   box.innerHTML = h;
   box.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => teamSetPlan(x.dataset.mode));
   box.querySelectorAll('[data-pair]').forEach(x => x.onclick = () => teamSetPlan('pair', x.dataset.pair.split(',').map(Number)));
@@ -237,16 +235,27 @@ function bloomSvg(c) {
 }
 
 
-let teamWatchPending = null;           // the last team attack of this battle: {bid, combo, team}
+let teamWatchPending = null;           // my last attack in this battle: {bid, combo|null, team, b}
 function teamNoteHit(b) {
   const last = b.last || {};
   if (last.by !== 'me') return;
-  teamWatchPending = last.combo ? {bid: b.id, combo: last.combo, team: b.team} : null;
+  teamWatchPending = {bid: b.id, combo: last.combo || null, team: b.team, b: JSON.parse(JSON.stringify(b))};
   if (last.combo && b.status !== 'active' && typeof chatMsg === 'function') {   // the finishing hit still has its attack to watch
     chatMsg(`🎆 Team attack: <b>${teamEsc(last.combo.name)}</b> <button class="tm-chat-watch" onclick="teamWatchLast()">▶ Watch</button>`, 'ok');
   }
 }
-function teamWatchLast() { if (teamWatchPending) teamWatch(teamWatchPending.combo, teamWatchPending.team); }
+// Every attack waits for the player: a team attack opens the big card, a single attack replays in the arena.
+function teamWatchLast() {
+  const p = teamWatchPending;
+  if (!p) return;
+  if (p.combo) { teamWatch(p.combo, p.team); return; }
+  if (!battleState || battleState.id !== p.bid || battleState.status !== 'active') return;
+  const snap = JSON.parse(JSON.stringify(p.b));
+  snap.me.cur_hp = battleState.me.cur_hp; snap.foe.cur_hp = battleState.foe.cur_hp;     // never roll the bars back
+  const arena = document.getElementById('bt-arena');
+  if (arena) arena.scrollIntoView({block: 'center', behavior: teamCalm() ? 'auto' : 'smooth'});
+  playBattleHit(snap);
+}
 
 // A big, centred card with the teammates, their moves meeting and the combined effect. It is sized to the
 // screen (so it is easy to see on an iPad), has a Close button, and with reduced motion it is one still picture.

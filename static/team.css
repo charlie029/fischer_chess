@@ -88,3 +88,5 @@ body.tm-aura #bt-arena img { filter: drop-shadow(0 0 8px var(--tm-aura)); }
 }
 
 .tm-hint-line { background: #2a1d4a; border: 1px dashed #c9a7ff; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: .92em; color: #e8defa; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
