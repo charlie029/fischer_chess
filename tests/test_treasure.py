@@ -394,12 +394,28 @@ class TeamBattleTest(Base):
         self.assertEqual(out["energy"], 0)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM combodex").fetchone()[0], 1)
 
+    def test_a_pair_fires_by_default_and_save_energy_holds_it_back(self):
+        self.start()
+        self.assertEqual(battle.active_battle(self.conn, self.uid)["plan"]["mode"], "auto")
+        out = self.hit()
+        self.assertEqual((out["energy"], out["next_attack"]["kind"]), (1, "pair"))     # the page shows what is coming
+        st = battle.set_plan(self.conn, self.uid, "save")
+        self.conn.commit()
+        self.assertEqual(st["next_attack"]["kind"], "normal")
+        out = self.hit()                                                              # saved: no attack
+        self.assertEqual((out["energy"], "combo" in out["last"], out["plan"]["mode"]), (2, False, "auto"))
+        out = self.hit()                                                              # back to the default: 3 energy, so the whole team
+        self.assertEqual(out["last"]["combo"]["kind"], "trio")
+        self.assertEqual(out["energy"], 0)
+
     def test_reversed_pair_is_the_same_effect(self):
         self.assertEqual(combos.describe([SQUIRTLE, CHARMANDER])["key"], combos.describe([CHARMANDER, SQUIRTLE])["key"])
 
     def test_energy_survives_a_miss_and_a_queued_trio_fires_on_the_third_solve(self):   # B3
         self.start()
         self.hit()
+        battle.set_plan(self.conn, self.uid, "save")
+        self.conn.commit()
         self.hit()
         out = self.hit(ok=False)
         self.assertEqual(out["energy"], 2)

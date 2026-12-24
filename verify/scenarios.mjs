@@ -1027,16 +1027,14 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   await page.waitForTimeout(1800);
   check(await page.locator('[data-mode="pair"]').isEnabled() && await page.locator('[data-mode="trio"]').isDisabled(), 'after one solve a pair can be queued, the whole team cannot');
 
-  check(/Tap Pair · 2 to make your next solve a team attack/.test(await page.locator('#tm-battle').innerText()), 'the page should say how to queue a team attack');
-  // Queue a pair: the page says what the next solve will do, and a refresh keeps it.
-  await page.click('[data-mode="pair"]');
-  await page.waitForFunction(() => battleState.plan.mode === 'pair', null, { timeout: 5000 });
+  // The default is a team attack: the page says what the next solve will do, and a refresh keeps it.
+  await page.waitForFunction(() => battleState.next_attack && battleState.next_attack.kind === 'pair', null, { timeout: 5000 });
   txt = await page.locator('#tm-battle').innerText();
-  check(/Next correct solve: .*\(pair\), energy 1 → 0/.test(txt), `the queued attack must be shown: ${txt}`);
-  await page.locator('#tm-battle').scrollIntoViewIfNeeded();
+  check(/Next correct solve: .*\(pair\), energy 1 → 0/.test(txt) && /pair attack fires when you solve the next puzzle/.test(txt), `a pair is queued by default: ${txt}`);
+  check(await page.locator('[data-mode="pair"]').getAttribute('aria-pressed') === 'true', 'the pair button is the selected (purple) one by default');
   shots.push(await shot(page, 'team-battle-queued'));
   await page.reload();
-  await page.waitForFunction(() => battleState && battleState.plan && battleState.plan.mode === 'pair', null, { timeout: 10000 }).catch(() => { throw new Fail('the queued pair must survive a refresh'); });
+  await page.waitForFunction(() => battleState && battleState.next_attack && battleState.next_attack.kind === 'pair', null, { timeout: 10000 }).catch(() => { throw new Fail('the queued pair must survive a refresh'); });
   await page.click('#tab-battle').catch(() => {});
   await page.waitForSelector('#bt-puzzle', { state: 'visible', timeout: 10000 });
 
@@ -1047,7 +1045,7 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   await solveBattle(page);
   await page.waitForFunction(() => battleState.last && battleState.last.combo, null, { timeout: 5000 }).catch(() => { throw new Fail('the queued pair did not fire'); });
   const after = await page.evaluate(() => ({ name: battleState.last.combo.name, energy: battleState.energy, plan: battleState.plan.mode, members: battleState.last.combo.members.length }));
-  check(after.members === 2 && after.energy === 0 && after.plan === 'save', `a pair spends 2 energy and goes back to saving: ${JSON.stringify(after)}`);
+  check(after.members === 2 && after.energy === 0 && after.plan === 'auto', `a pair spends 2 energy and the default comes back: ${JSON.stringify(after)}`);
   await page.waitForSelector('#tm-watch-btn', { timeout: 5000 }).catch(() => { throw new Fail('a Watch button should appear after a team attack'); });
   check(await page.locator('#tm-watch').count() === 0, 'the attack must not play until the player taps Watch');
   await page.locator('#tm-watch-btn').scrollIntoViewIfNeeded();

@@ -87,7 +87,7 @@ def _row_to_state(row):
     if "team" not in st:
         st["team"] = [dict(st["me"], slot="fischer", icon="\u265f", type=combos.type_letter(st["me"]["id"]))]
     st.setdefault("energy", 0)
-    st.setdefault("plan", {"mode": "save", "pair": None})
+    st.setdefault("plan", {"mode": "auto", "pair": None})
     return st
 
 
@@ -155,7 +155,7 @@ def start_battle(conn, user_id, rng=random, filters=None):
         "crits": 0, "tactics": {}, "filters": filters, "filters_text": puzzle_filters.describe(filters),
         "current": None,
         # Team battle: everyone is drawn, the lead's HP and damage rules are used, energy starts at zero.
-        "team": [_team_mon(m) for m in crew], "energy": 0, "plan": {"mode": "save", "pair": None},
+        "team": [_team_mon(m) for m in crew], "energy": 0, "plan": {"mode": "auto", "pair": None},
     }
     cur = conn.execute("INSERT INTO battles (user_id, pokemon_id, state) VALUES (?, ?, ?)",
                        (user_id, pm["pokemon_id"], json.dumps(state)))
@@ -177,12 +177,7 @@ def _next_attack(st):
     """What the next solve will do (name, energy after) and the pairs the player can pick, for the page."""
     team = st.get("team") or []
     gained = min(MAX_ENERGY, st.get("energy", 0) + 1)
-    plan = st.get("plan") or {}
-    mode, members = plan.get("mode"), None
-    if mode == "pair" and len(team) >= 2 and gained >= ENERGY_COST["pair"]:
-        members = _valid_pair(team, plan.get("pair")) or [0, 1]
-    elif mode == "trio" and len(team) >= 3 and gained >= ENERGY_COST["trio"]:
-        members = [0, 1, 2]
+    members = _planned(team, gained, st.get("plan"))
     nxt = {"name": None, "kind": "normal", "members": [0], "cost": 0, "energy_after": gained}
     if members:
         d = combos.describe([team[i]["id"] for i in members])
@@ -291,6 +286,25 @@ def _valid_pair(team, pair):
     return None
 
 
+def _planned(team, gained, plan):
+    """Which teammates attack together on the next solve, or None to just save energy.
+
+    The default (auto) fires the best attack the energy allows: the whole team at 3, a pair at 2. Choosing
+    Save energy holds it back; choosing Pair or Trio picks that attack (and which pair) explicitly."""
+    mode = (plan or {}).get("mode", "auto")
+    if mode == "auto":
+        if len(team) >= 3 and gained >= ENERGY_COST["trio"]:
+            return [0, 1, 2]
+        if len(team) >= 2 and gained >= ENERGY_COST["pair"]:
+            return [0, 1]
+        return None
+    if mode == "pair" and len(team) >= 2 and gained >= ENERGY_COST["pair"]:
+        return _valid_pair(team, plan.get("pair")) or [0, 1]
+    if mode == "trio" and len(team) >= 3 and gained >= ENERGY_COST["trio"]:
+        return [0, 1, 2]
+    return None
+
+
 def _fire_team(conn, user_id, st):
     """A solved puzzle earns one energy (up to 3). A queued pair or trio spends it on this very solve.
 
@@ -298,12 +312,7 @@ def _fire_team(conn, user_id, st):
     Returns the combo event for the page, or None when the solve just saves energy."""
     team = st.get("team") or []
     gained = min(MAX_ENERGY, st.get("energy", 0) + 1)
-    plan = st.get("plan") or {}
-    mode, members = plan.get("mode"), None
-    if mode == "pair" and len(team) >= 2 and gained >= ENERGY_COST["pair"]:
-        members = _valid_pair(team, plan.get("pair")) or [0, 1]
-    elif mode == "trio" and len(team) >= 3 and gained >= ENERGY_COST["trio"]:
-        members = [0, 1, 2]
+    members = _planned(team, gained, st.get("plan"))
     combo = None
     spent = 0
     if members:
@@ -314,7 +323,7 @@ def _fire_team(conn, user_id, st):
                            (user_id, d["key"], d["name"], d["kind"], "".join(d["types"]))).rowcount == 1
         combo = dict(d, members=members, cost=spent, new=new)
     st["energy"] = gained - spent
-    st["plan"] = {"mode": "save", "pair": None}
+    st["plan"] = {"mode": "auto", "pair": None}      # each solve starts from the default again
     return combo
 
 
@@ -326,7 +335,7 @@ def set_plan(conn, user_id, mode, pair=None):
     if not st:
         raise BattleError("You're not in a battle.")
     team = st["team"]
-    if mode not in ("save", "pair", "trio"):
+    if mode not in ("auto", "save", "pair", "trio"):
         raise BattleError("Pick save, pair or team.")
     after = min(MAX_ENERGY, st["energy"] + 1)
     if mode == "pair":
@@ -344,7 +353,7 @@ def set_plan(conn, user_id, mode, pair=None):
             raise BattleError("The team attack needs 3 energy.")
         pair = None
     else:
-        pair = None
+        pair = None            # save or auto
     st["plan"] = {"mode": mode, "pair": pair}
     _save(conn, st["id"], st, "active")
     return with_rating(conn, user_id, st)
@@ -433,7 +442,7 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
         st["log"].append(f"{me['name']} fainted. Nothing is lost: try again any time!")
     if status != "active":
         st["energy"] = 0            # energy never outlives its battle
-        st["plan"] = {"mode": "save", "pair": None}
+        st["plan"] = {"mode": "auto", "pair": None}
     _save(conn, st["id"], st, status)
     st["status"] = status
     return with_rating(conn, user_id, st)
