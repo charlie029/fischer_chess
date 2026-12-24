@@ -1,0 +1,40 @@
+/* Animation for the city skylines (static/skylines.js). Everything holds still with reduced motion. */
+.skyline { display: block; width: 100%; height: 100%; }
+.skyline .sk-cloud { animation: sk-drift 80s linear infinite; }
+.skyline .sk-sun { animation: sk-pulse 4.5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.skyline .sk-wave { animation: sk-wave 7s linear infinite; }
+.skyline .sk-sail { animation: sk-sail 46s linear infinite; }
+.skyline .sk-drive { animation: sk-drive 14s linear infinite; }
+.skyline .sk-glide { animation: sk-glide 24s linear infinite; }
+.skyline .sk-bird { animation: sk-flap 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.skyline .sk-sway { animation: sk-sway 4.2s ease-in-out infinite; }
+.skyline .sk-beacon { animation: sk-blink 1.8s ease-in-out infinite; }
+.skyline .sk-w0 { animation: sk-tw 5s ease-in-out infinite; } .skyline .sk-w1 { animation: sk-tw 7s 1.3s ease-in-out infinite; } .skyline .sk-w2 { animation: sk-tw 9s 3s ease-in-out infinite; }
+.skyline .sk-tw0 { animation: sk-tw 3s ease-in-out infinite; } .skyline .sk-tw1 { animation: sk-tw 4.4s 1s ease-in-out infinite; } .skyline .sk-tw2 { animation: sk-tw 5.2s 2s ease-in-out infinite; }
+.skyline .sk-smoke { animation: sk-rise 4s ease-out infinite; }
+.skyline .sk-steam { animation: sk-rise 3.4s ease-out infinite; }
+.skyline .sk-flag { animation: sk-wave-flag 2.2s ease-in-out infinite; transform-box: fill-box; transform-origin: left center; }
+.skyline .sk-fire { animation: sk-fire .5s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center bottom; }
+.skyline .sk-kite { animation: sk-kite 5s ease-in-out infinite; }
+.skyline .sk-snow { animation: sk-snow 8s linear infinite; }
+.skyline .sk-petal { animation: sk-snow 9s linear infinite; }
+.skyline .sk-prop { animation: sk-spin .12s linear infinite; transform-box: fill-box; transform-origin: center; }
+.skyline .sk-hand { animation: sk-spin 24s linear infinite; transform-box: view-box; transform-origin: 400px 50px; }
+@keyframes sk-drift { from { transform: translateX(-200px); } to { transform: translateX(1000px); } }
+@keyframes sk-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes sk-wave { from { transform: translateX(0); } to { transform: translateX(-60px); } }
+@keyframes sk-sail { 0% { transform: translateX(-120px); } 100% { transform: translateX(920px); } }
+@keyframes sk-drive { 0% { transform: translateX(-140px); } 100% { transform: translateX(900px); } }
+@keyframes sk-glide { 0% { transform: translate(-160px, 10px); } 50% { transform: translate(400px, -10px); } 100% { transform: translate(960px, 8px); } }
+@keyframes sk-flap { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(.45); } }
+@keyframes sk-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes sk-blink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
+@keyframes sk-tw { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@keyframes sk-rise { 0% { transform: translate(0, 0) scale(.6); opacity: .8; } 100% { transform: translate(8px, -34px) scale(1.6); opacity: 0; } }
+@keyframes sk-wave-flag { 0%, 100% { transform: skewY(-5deg); } 50% { transform: skewY(6deg); } }
+@keyframes sk-fire { from { transform: scale(1, .9); } to { transform: scale(1.12, 1.12); } }
+@keyframes sk-kite { 0%, 100% { transform: translate(0, 0) rotate(-4deg); } 50% { transform: translate(12px, -8px) rotate(5deg); } }
+@keyframes sk-snow { 0% { transform: translate(0, -10px); opacity: 0; } 10% { opacity: 1; } 100% { transform: translate(24px, 230px); opacity: .9; } }
+@keyframes sk-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .skyline *, .skyline.still * { animation: none !important; } }
+.skyline.still * { animation: none !important; }

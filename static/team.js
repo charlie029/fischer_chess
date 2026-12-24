@@ -1,6 +1,6 @@
 // Team (three slots), keepsakes, team attacks and the ComboDex for the main page (see team.py, combos.py).
 // The server decides everything; this file draws it. index.html calls teamRefresh(), teamMatesHtml(),
-// teamBattleBind(), teamComboFx() and teamComboStill(). It reads index.html's globals (activeProfile, bEsc...)
+// teamBattleBind(), teamNoteHit() and teamWatch(). It reads index.html's globals (activeProfile, bEsc...)
 // only when a function runs, never while loading.
 let TEAM = null;
 const TEAM_ICONS = {fischer: '♟', chesscom: '⏱', chesstempo: '🎯'};
@@ -31,9 +31,13 @@ function applyKeepsakes() {
   const w = (TEAM && TEAM.wearing) || {};
   const bg = w.background, aura = w.aura;
   document.body.classList.toggle('tm-bg', !!bg);
-  if (bg) document.body.style.setProperty('--tm-hue', bg.hue);
   document.body.style.setProperty('--tm-aura', aura ? aura.color : 'transparent');
   document.body.classList.toggle('tm-aura', !!aura);
+  // The city skyline: animated artwork across the top of the page, fading into the page colour.
+  let b = document.getElementById('city-banner');
+  if (!bg) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'city-banner'; b.setAttribute('aria-hidden', 'true'); document.body.prepend(b); }
+  if (b.dataset.key !== bg.key && window.Skyline) { b.dataset.key = bg.key; b.innerHTML = Skyline.svg(bg.key, {label: bg.city || bg.name}); }
 }
 
 // ---- the strip under the player's name ----
@@ -75,7 +79,7 @@ function ensureTeamModal() {
   m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Your team');
   m.addEventListener('click', e => { if (e.target === m) closeTeamModal(); });
   document.body.appendChild(m);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeTeamModal(); closeComboDex(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeTeamWatch(); closeTeamModal(); closeComboDex(); } });
   return m;
 }
 function closeTeamModal() { const m = document.getElementById('team-modal'); if (m) m.style.display = 'none'; }
@@ -184,7 +188,9 @@ function teamBattleBind(b, opts = {}) {
   const pips = '●'.repeat(e) + '○'.repeat((b.max_energy || 3) - e);
   const can = {pair: n >= 2 && after >= 2, trio: n >= 3 && after >= 3};
   const btn = (mode, label, on, off, title) => `<button class="tm-mode ${on ? 'on' : ''}" data-mode="${mode}" aria-pressed="${on}" ${off ? 'disabled' : ''} title="${teamEsc(title)}">${label}</button>`;
-  let h = `<div class="tm-energy"><span class="tm-en" role="meter" aria-label="Team energy" aria-valuemin="0" aria-valuemax="3" aria-valuenow="${e}">⚡ Energy ${e}/${b.max_energy || 3} <span aria-hidden="true">${pips}</span></span>
+  const pend = teamWatchPending && teamWatchPending.bid === b.id ? teamWatchPending.combo : null;
+  let h = pend ? `<button id="tm-watch-btn" class="tm-watchbtn">▶ Watch ${teamEsc(pend.name)}${pend.new ? ' · New!' : ''}</button>` : '';
+  h += `<div class="tm-energy"><span class="tm-en" role="meter" aria-label="Team energy" aria-valuemin="0" aria-valuemax="3" aria-valuenow="${e}">⚡ Energy ${e}/${b.max_energy || 3} <span aria-hidden="true">${pips}</span></span>
     <span class="tm-modes">${btn('save', 'Save energy', plan.mode === 'save', false, 'Normal attack, keep the energy')}
     ${n >= 2 ? btn('pair', 'Pair · 2', plan.mode === 'pair', !can.pair, can.pair ? 'Two teammates attack together' : 'A pair needs 2 energy after your next solve') : ''}
     ${n >= 3 ? btn('trio', 'Trio · 3', plan.mode === 'trio', !can.trio, can.trio ? 'The whole team attacks' : 'The team attack needs 3 energy after your next solve') : ''}</span></div>`;
@@ -201,6 +207,7 @@ function teamBattleBind(b, opts = {}) {
   box.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => teamSetPlan(x.dataset.mode));
   box.querySelectorAll('[data-pair]').forEach(x => x.onclick = () => teamSetPlan('pair', x.dataset.pair.split(',').map(Number)));
   const d = box.querySelector('#tm-dex2'); if (d) d.onclick = openComboDex;
+  const w = box.querySelector('#tm-watch-btn'); if (w) w.onclick = teamWatchLast;
 }
 async function teamSetPlan(mode, pair) {
   const r = await fetch(teamApi('/battle/plan'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mode, pair})});
@@ -210,7 +217,7 @@ async function teamSetPlan(mode, pair) {
   renderBattleHud();
 }
 
-// ---- combined attack effects ----
+// ---- combined attack effects: shown only when the player taps Watch ----
 function bloomSvg(c) {
   const cols = c.types.map(t => TYPE_COLORS[t] || '#fff'), n = c.name;
   const ring = (r, col, w = 6) => `<circle r="${r}" fill="none" stroke="${col}" stroke-width="${w}" opacity=".9"/>`;
@@ -226,54 +233,48 @@ function bloomSvg(c) {
   return `<svg viewBox="-80 -80 160 160" width="160" height="160" aria-hidden="true">${body}</svg>`;
 }
 
-let teamFxSkip = null;
-function teamComboFx(arena, b, combo, target, done) {
-  const members = combo.members, worn = (TEAM && TEAM.wearing && TEAM.wearing.trail) || null;
-  let landed = 0, finished = false;
-  const nodes = [];
-  const add = (node, ms) => { arena.appendChild(node); nodes.push(node); if (ms) setTimeout(() => node.remove(), ms); return node; };
-  const finish = () => { if (finished) return; finished = true; teamFxSkip = null; nodes.forEach(n => n.remove()); done(); };
-  const skip = document.createElement('button');
-  skip.className = 'tm-skip'; skip.textContent = 'Skip ⏭'; skip.type = 'button'; skip.onclick = e => { e.stopPropagation(); finish(); };
-  add(skip);
-  teamFxSkip = finish;
-  const banner = document.createElement('div');
-  banner.className = 'tm-banner'; banner.setAttribute('role', 'status');
-  banner.innerHTML = `${combo.types.map(t => TYPE_EMOJI[t]).join(' ')} <b>${teamEsc(combo.name)}</b>${combo.new ? ' <span class="tm-new">New!</span>' : ''}`;
-  add(banner);
-  const r = arena.getBoundingClientRect();
-  const land = () => {
-    if (++landed < members.length) return;
-    const bloom = document.createElement('div');
-    bloom.className = 'tm-bloom'; bloom.innerHTML = bloomSvg(combo);
-    bloom.style.left = target.x + 'px'; bloom.style.top = target.y + 'px';
-    add(bloom, 900);
-    setTimeout(finish, 650);
-  };
-  members.forEach((i, k) => {
-    const img = teamImgOf(i), a = img.getBoundingClientRect();
-    const from = {x: a.left - r.left + a.width / 2, y: a.top - r.top + a.height / 2};
-    img.parentElement.classList.remove('tm-lunge'); void img.offsetWidth; img.parentElement.classList.add('tm-lunge');
-    if (worn) for (let p = 0; p < 5; p++) {   // the equipped trail follows each attacker
-      const part = document.createElement('div');
-      part.className = 'tm-part'; part.textContent = TRAIL_PARTS[worn.key.split(':')[1]] || '✨';
-      part.style.left = from.x + 'px'; part.style.top = from.y + 'px';
-      add(part, 1300);
-      setTimeout(() => { part.style.transform = `translate(${(target.x - from.x) * (p + 1) / 6}px, ${(target.y - from.y) * (p + 1) / 6 - 14}px)`; part.style.opacity = '1'; }, 30 + p * 70);
-    }
-    btaFx(arena, b.team[i].type, from, target, true, land);
-  });
+
+let teamWatchPending = null;           // the last team attack of this battle: {bid, combo, team}
+function teamNoteHit(b) {
+  const last = b.last || {};
+  if (last.by !== 'me') return;
+  teamWatchPending = last.combo ? {bid: b.id, combo: last.combo, team: b.team} : null;
+  if (last.combo && b.status !== 'active' && typeof chatMsg === 'function') {   // the finishing hit still has its attack to watch
+    chatMsg(`🎆 Team attack: <b>${teamEsc(last.combo.name)}</b> <button class="tm-chat-watch" onclick="teamWatchLast()">▶ Watch</button>`, 'ok');
+  }
 }
-// Reduced motion (or no animation): the attack name, who made it and a still picture. It leaves by itself.
-function teamComboStill(b, combo) {
-  const log = document.getElementById('tm-battle');
-  const names = combo.members.map(i => `${b.team[i].icon} ${teamEsc(b.team[i].name)}`).join(' + ');
-  const note = document.createElement('div');
-  note.className = 'tm-still'; note.setAttribute('role', 'status');
-  note.innerHTML = `${bloomSvg(combo).replace('width="160" height="160"', 'width="64" height="64"')} <div><b>${teamEsc(combo.name)}</b>${combo.new ? ' <span class="tm-new">New!</span>' : ''}<br><small>${names}</small></div>`;
-  if (log) log.prepend(note);
-  setTimeout(() => note.remove(), 3500);
+function teamWatchLast() { if (teamWatchPending) teamWatch(teamWatchPending.combo, teamWatchPending.team); }
+
+// A big, centred card with the teammates, their moves meeting and the combined effect. It is sized to the
+// screen (so it is easy to see on an iPad), has a Close button, and with reduced motion it is one still picture.
+function teamWatch(combo, mons) {
+  closeTeamWatch();
+  const worn = (TEAM && TEAM.wearing && TEAM.wearing.trail) || null;
+  const names = (combo.members && mons) ? combo.members.map(i => mons[i]) : null;
+  const o = document.createElement('div');
+  o.id = 'tm-watch'; o.className = 'tm-modal'; o.style.display = 'flex';
+  o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', `Team attack: ${combo.name}`);
+  const cols = combo.types.map(t => TYPE_COLORS[t] || '#fff');
+  const heroes = (names || combo.types.map(t => ({type: t, name: TYPE_EMOJI[t] || ''}))).map((m, i, all) => {
+    const x = (i - (all.length - 1) / 2) * 26;                 // percent from the middle
+    const fly = `--fx:${-x * 1.4}%;--c:${cols[i % cols.length]}`;
+    const body = m.image ? `<img src="${teamEsc(btaSprite(m, true))}" onerror="this.onerror=null;this.src='${teamEsc(m.image)}'" alt="${teamEsc(m.name)}">`
+                         : `<span class="tw-type" aria-hidden="true">${TYPE_EMOJI[m.type] || '✨'}</span>`;
+    return `<div class="tw-hero" style="left:calc(50% + ${x}%);animation-delay:${i * 0.12}s;${fly}">${body}<small>${teamEsc(m.name || '')}</small></div>
+            <div class="tw-orb" style="left:calc(50% + ${x}%);animation-delay:${0.5 + i * 0.12}s;${fly};background:${cols[i % cols.length]}"></div>`;
+  }).join('');
+  const parts = worn ? Array.from({length: 7}, (_, i) => `<div class="tw-part" style="left:${10 + i * 12}%;animation-delay:${0.6 + i * 0.1}s">${TRAIL_PARTS[worn.key.split(':')[1]] || '✨'}</div>`).join('') : '';
+  o.innerHTML = `<div class="tw-card"><div class="tw-stage" style="--a:${cols[0]};--b:${cols[1] || cols[0]}">${heroes}${parts}
+      <div class="tw-bloom">${bloomSvg(combo)}</div>
+      <div class="tw-name" role="status">${combo.types.map(t => TYPE_EMOJI[t]).join(' ')} <b>${teamEsc(combo.name)}</b>${combo.new ? ' <span class="tm-new">New!</span>' : ''}</div></div>
+    <div class="tw-btns"><button id="tw-replay">↻ Replay</button><button id="tw-close" class="tw-primary">Close</button></div></div>`;
+  o.addEventListener('click', e => { if (e.target === o) closeTeamWatch(); });
+  document.body.appendChild(o);
+  o.querySelector('#tw-close').onclick = closeTeamWatch;
+  o.querySelector('#tw-replay').onclick = () => teamWatch(combo, mons);
+  o.querySelector('#tw-close').focus();
 }
+function closeTeamWatch() { const o = document.getElementById('tm-watch'); if (o) o.remove(); }
 
 // ---- ComboDex ----
 function closeComboDex() { const m = document.getElementById('dex-modal'); if (m) m.style.display = 'none'; }
@@ -298,13 +299,11 @@ async function openComboDex() {
     <div class="tm-hint">${d.found} found. Use a pair or the whole team in a Puzzle Battle to discover more. Seeing a card here never unlocks it.</div>
     <h3>Pair attacks</h3><div class="dx-grid">${d.effects.filter(c => c.kind === 'pair').map(card).join('')}</div>
     <h3>Whole-team attacks</h3><div class="dx-grid">${d.effects.filter(c => c.kind === 'trio').map(card).join('')}</div>
-    ${d.team_strikes.length ? `<h3>Team Strikes you found</h3><div class="dx-grid">${d.team_strikes.map(card).join('')}</div>` : ''}<div id="dx-stage"></div></div>`;
+    ${d.team_strikes.length ? `<h3>Team Strikes you found</h3><div class="dx-grid">${d.team_strikes.map(card).join('')}</div>` : ''}</div>`;
   m.style.display = 'flex';
   m.querySelector('#dx-close').onclick = closeComboDex;
   m.querySelectorAll('[data-replay]').forEach(b => b.onclick = () => {
     const c = window.__dexAll.find(x => x.key === b.dataset.replay);
-    const stage = m.querySelector('#dx-stage');
-    stage.innerHTML = `<div class="dx-big ${teamCalm() ? '' : 'play'}">${bloomSvg(c)}<b>${teamEsc(c.name)}</b></div>`;
-    stage.scrollIntoView({block: 'nearest'});
+    teamWatch(Object.assign({}, c, {new: false}), null);
   });
 }

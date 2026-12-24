@@ -6,6 +6,7 @@
 <title>Fischer Chess</title>
 <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
 <link rel="stylesheet" href="/static/team.css">
+<link rel="stylesheet" href="/static/skyline.css">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; min-height: 100vh; }
@@ -618,6 +619,7 @@
 <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="/static/skylines.js"></script>
 <script src="/static/team.js"></script>
 <script>
 let puzzles = [], idx = 0, game = null, solved = false;
@@ -2077,10 +2079,7 @@ function playBattleHit(b, done) {
   const last = b.last || {}, arena = document.getElementById('bt-arena');
   const finish = () => { btaSetHp('me', b.me.cur_hp, b.me.hp); btaSetHp('foe', b.foe.cur_hp, b.foe.hp);
                          btShown = {id: b.id, me: b.me.cur_hp, foe: b.foe.cur_hp}; };
-  if (!arena || !last.by || BT_REDUCED.matches) {
-    if (last.combo && last.by === 'me' && typeof teamComboStill === 'function') teamComboStill(b, last.combo);
-    finish(); if (done) done(); return;
-  }
+  if (!arena || !last.by || BT_REDUCED.matches) { finish(); if (done) done(); return; }
   const mine = last.by === 'me';
   const attacker = document.getElementById(mine ? 'bt-me-img' : 'bt-foe-img');
   const target = document.getElementById(mine ? 'bt-foe-img' : 'bt-me-img');
@@ -2119,8 +2118,7 @@ function playBattleHit(b, done) {
     const ar = attacker.getBoundingClientRect(), r = arena.getBoundingClientRect();
     const from = {x: ar.left - r.left + ar.width / 2, y: ar.top - r.top + ar.height / 2};
     const off = btaSpotlight(arena);
-    if (mine && last.combo && typeof teamComboFx === 'function') teamComboFx(arena, b, last.combo, spot(), () => { impact(); setTimeout(off, 700); });
-    else btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
+    btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
   }, 170);
 }
 
@@ -2145,6 +2143,7 @@ function btaSpotlight(arena) {
 function updateBattle(b) {
   const prev = btShown && btShown.id === b.id && activeTab === 'battle' ? {me: btShown.me, foe: btShown.foe} : null;
   battleState = b;
+  if (typeof teamNoteHit === 'function') teamNoteHit(b);   // remembers a team attack so the player can choose when to watch it
   if (b.status !== 'active') refreshLegend();   // a flawless win may have ticked the challenge's automatic task
   if (b.status === 'won') tourCheck();
   ratingChat((b.last || {}).rating, b.player_rating);

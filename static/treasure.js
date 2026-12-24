@@ -174,11 +174,10 @@
     }
     if (r.substitute) return '';
     if (r.platform === 'chesscom') {
-      if (r.status === 'waiting') return `<div class="p-hint">\u23f3 Your game link is with a parent. ${esc(r.claim ? r.claim.payload.game_url : '')}</div>`;
+      if (r.status === 'waiting') return `<div class="p-hint">\u23f3 A parent will check that you played.</div>`;
       return `<a class="btn small ghost" href="https://www.chess.com/play/online" target="_blank" rel="noopener noreferrer">Play on Chess.com</a>
-        <label class="tr-lab" for="tr-game">Finished? Paste your game link</label>
-        <input id="tr-game" class="tr-in" type="url" inputmode="url" autocomplete="off" placeholder="https://www.chess.com/game/live/\u2026">
-        <button class="btn small" data-claim="chesscom">Send for approval</button>`;
+        <button class="btn small" data-claim="chesscom">I played a game today</button>
+        <div class="p-hint">Tap it after your game. A parent checks and approves.</div>`;
     }
     const open = r.categories.filter(c => c.enabled && !c.done && !c.waiting);
     let h = '<div class="tr-cats" role="group" aria-label="ChessTempo categories">' + r.categories.filter(c => c.enabled).map(c => {
@@ -205,7 +204,7 @@
 
   function swatch(item, big) {
     const s = big ? ' big' : '';
-    if (item.kind === 'background') return `<div class="tr-sw bg${s}" style="--h:${item.hue}" role="img" aria-label="${esc(item.name)}"><span>${esc(item.name)}</span></div>`;
+    if (item.kind === 'background') return `<div class="tr-sw bg${s}" style="--h:${item.hue}" role="img" aria-label="${esc(item.name)}">${window.Skyline ? Skyline.svg(item.key, {label: item.name}) : ''}<span>${esc(item.name)}</span></div>`;
     if (item.kind === 'aura') return `<div class="tr-sw aura${s}" style="--c:${esc(item.color)}" role="img" aria-label="${esc(item.name)}"><span>${esc(item.name)}</span></div>`;
     return `<div class="tr-sw trail${s}" role="img" aria-label="${esc(item.name)}"><span>${esc(item.name)}</span></div>`;
   }
@@ -227,7 +226,7 @@
     h += '<label class="tr-lab" for="tr-pin">Parent PIN</label><input id="tr-pin" class="tr-in" type="password" inputmode="numeric" autocomplete="off" maxlength="12" value="' + esc(pinKey) + '">';
     if (p.length) {
       h += p.map(x => `<div class="p-row tr-pend"><span><b>${esc(x.label)}</b> \u00b7 ${esc(x.day)}<br><small>${x.platform === 'chesscom'
-        ? '<a href="' + esc(x.payload.game_url) + '" target="_blank" rel="noopener noreferrer">game link</a>' : esc((x.payload.categories || []).join(', '))}</small></span>
+        ? 'played a game' : esc((x.payload.categories || []).join(', '))}</small></span>
         <span><input type="checkbox" data-sel="${x.id}" checked aria-label="Approve ${esc(x.label)} ${esc(x.day)}"> <button class="btn small ghost" data-return="${x.id}">Send back</button></span></div>`).join('');
       h += '<button class="btn small" id="tr-approve">Approve selected</button>';
     } else h += '<div class="p-hint">Nothing is waiting for you.</div>';
@@ -275,7 +274,7 @@
     panel.querySelectorAll('[data-equip]').forEach(b => b.onclick = async () => apply(await call('POST', '/equip', {key: b.dataset.equip})));
     panel.querySelectorAll('[data-unequip]').forEach(b => b.onclick = async () => apply(await call('POST', '/equip', {unequip: b.dataset.unequip})));
     panel.querySelectorAll('[data-claim]').forEach(b => b.onclick = async () => {
-      if (b.dataset.claim === 'chesscom') apply(await call('POST', '/claims', {platform: 'chesscom', payload: {game_url: ($('tr-game').value || '').trim()}}));
+      if (b.dataset.claim === 'chesscom') apply(await call('POST', '/claims', {platform: 'chesscom', payload: {}}));
       else {
         const cats = [...panel.querySelectorAll('[data-cat]:checked:not(:disabled)')].map(x => x.dataset.cat);
         apply(await call('POST', '/claims', {platform: 'chesstempo', payload: {categories: cats}}));

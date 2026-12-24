@@ -1038,13 +1038,7 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   await page.click('#tab-battle').catch(() => {});
   await page.waitForSelector('#bt-puzzle', { state: 'visible', timeout: 10000 });
 
-  // Second solve: the pair fires.
-  await page.evaluate(() => {
-    window.__fx = [];
-    new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
-      if (n.classList && (n.classList.contains('tm-banner') || n.classList.contains('tm-still'))) window.__fx.push(n.textContent);
-    }))).observe(document.getElementById('battle-hud'), { childList: true, subtree: true });
-  });
+  // Second solve: the pair fires. The effect waits for the player's tap.
   await page.click('#bt-puzzle');
   await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, firstId, { timeout: 15000 });
   await puzzleReady(page);
@@ -1052,12 +1046,20 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   await page.waitForFunction(() => battleState.last && battleState.last.combo, null, { timeout: 5000 }).catch(() => { throw new Fail('the queued pair did not fire'); });
   const after = await page.evaluate(() => ({ name: battleState.last.combo.name, energy: battleState.energy, plan: battleState.plan.mode, members: battleState.last.combo.members.length }));
   check(after.members === 2 && after.energy === 0 && after.plan === 'save', `a pair spends 2 energy and goes back to saving: ${JSON.stringify(after)}`);
-  await page.waitForFunction(() => window.__fx.length > 0, null, { timeout: 4000 }).catch(() => { throw new Fail('no attack effect or still card was shown'); });
-  const fx = await page.evaluate(() => window.__fx[0]);
-  check(fx.includes(after.name), `the effect should name the attack ${after.name}: ${fx}`);
+  await page.waitForSelector('#tm-watch-btn', { timeout: 5000 }).catch(() => { throw new Fail('a Watch button should appear after a team attack'); });
+  check(await page.locator('#tm-watch').count() === 0, 'the attack must not play until the player taps Watch');
+  check((await page.locator('#tm-watch-btn').innerText()).includes(after.name), 'the Watch button names the attack');
+  await page.click('#tm-watch-btn');
+  await page.waitForSelector('#tm-watch .tw-stage', { timeout: 3000 });
+  await page.waitForTimeout(2600);
+  const box = await page.locator('#tm-watch .tw-stage').boundingBox();
+  check(box.width >= Math.min(560, page.viewportSize().width * 0.9) - 4, `the attack card should be big: ${box.width}px`);
+  check((await page.locator('#tm-watch .tw-name').innerText()).includes(after.name), 'the card should name the attack');
   shots.push(await shot(page, 'team-battle-combo'));
-  await page.waitForTimeout(2500);
-  check(await page.locator('#bt-puzzle').isEnabled(), 'the next puzzle must stay playable after the effect');
+  await page.click('#tw-close');
+  check(await page.locator('#tm-watch').count() === 0, 'Close should dismiss the card');
+  check(await page.locator('#bt-puzzle').isEnabled(), 'the next puzzle must stay playable');
+  check(await page.locator('#tm-watch-btn').count() === 1, 'the attack can be watched again');
 
   // ComboDex: one discovery, the rest silhouettes.
   const dex = await apiGet(page, `/api/db/users/${user}/combodex`);
@@ -1085,7 +1087,6 @@ scenario('treasure-day', 'Daily treasure: map pins, a Chess.com report waits for
   const caught0 = Number(py(PY_HEAD + 'print(c.execute("SELECT COUNT(*) FROM pokedex_catches WHERE user_id = ?", (uid,)).fetchone()[0])'));
 
   // Chess.com: the player reports a game; it waits for the parent.
-  await page.fill('#tr-game', 'https://www.chess.com/game/live/987654321');
   await page.click('[data-claim="chesscom"]');
   await page.waitForFunction(() => /Waiting for parent/.test(document.getElementById('tr-chesscom').innerText), null, { timeout: 5000 })
     .catch(() => { throw new Fail('a sent report should show Waiting for parent'); });
@@ -1163,6 +1164,34 @@ scenario('treasure-phone', 'Daily treasure and team at phone width: no sideways 
   check(await page.locator('.tr-req a.btn').first().isVisible(), 'the first request action is reachable by scrolling');
   shots.push(await shot(page, 'phone-treasure'));
   return { detail: 'no sideways scroll on the main page or the tour at 390px', shots };
+});
+
+
+scenario('treasure-skyline', 'City keepsake: the equipped skyline is animated artwork across the top of the page, shown big in the chest and still with reduced motion', async page => {
+  py(RESET_V2);
+  const user = env.VERIFY_BATTLE_USER;
+  py(PY_HEAD + `
+c.execute("INSERT INTO treasure_items (user_id, key, kind, name, earned_at, day, location) VALUES (?, 'bg:seattle', 'background', 'Seattle skyline', 'x', 'd', 'seattle')", (uid,))
+c.execute("INSERT INTO treasure_equipped (user_id, kind, key) VALUES (?, 'background', 'bg:seattle')", (uid,))
+c.commit()
+`);
+  await signIn(page);
+  await pickUser(page, user);
+  await page.waitForSelector('#city-banner svg.skyline', { timeout: 15000 }).catch(() => { throw new Fail('an equipped city background should draw its skyline across the top'); });
+  const info = await page.evaluate(() => { const s = document.querySelector('#city-banner svg.skyline'); const r = s.getBoundingClientRect();
+    return { w: Math.round(r.width), h: Math.round(r.height), clouds: s.querySelectorAll('.sk-cloud').length, anim: getComputedStyle(s.querySelector('.sk-cloud')).animationName, label: s.getAttribute('aria-label') }; });
+  check(info.w >= 1000 && info.h >= 150 && info.clouds >= 1 && info.anim === 'sk-drift', `the skyline should span the page and move: ${JSON.stringify(info)}`);
+  check(/Seattle/i.test(info.label), 'the skyline is labelled for screen readers');
+  await page.waitForTimeout(1500);   // let the board finish drawing its pieces
+  const shots = [await shot(page, 'skyline-main')];
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('.tr-item .tr-sw.bg svg.skyline', { timeout: 15000 }).catch(() => { throw new Fail('the keepsake list should show the skyline artwork'); });
+  await page.locator('.tr-items').scrollIntoViewIfNeeded();
+  shots.push(await shot(page, 'skyline-keepsakes'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const still = await page.evaluate(() => getComputedStyle(document.querySelector('.skyline .sk-cloud')).animationName);
+  check(still === 'none', `with reduced motion the skyline must hold still, got ${still}`);
+  return { detail: 'Seattle skyline: animated banner on the main page, artwork in the keepsake list, still with reduced motion', shots };
 });
 
 if (process.argv.includes('--list')) {

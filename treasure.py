@@ -27,7 +27,6 @@ DEFAULT_CFG = {"fischer_n": 3, "tactics_n": 5, "endgames_n": 2, "openings_n": 4,
 HOME = "seattle"
 MIN_RAPID_SECS = 600          # a game with 10+ minutes on the clock is rapid or classical
 _FMT = "%Y-%m-%d %H:%M:%S"
-CHESSCOM_URL = re.compile(r"^https://(www\.)?chess\.com/[A-Za-z0-9/_\-.?=&%#]{3,200}$")
 
 
 class TreasureError(ValueError):
@@ -205,10 +204,7 @@ def submit_claim(conn, user_id, platform, payload, now=None):
                     (user_id, day, platform)).fetchone():
         raise TreasureError("That key is already earned today.")
     if platform == "chesscom":
-        url = str(payload.get("game_url") or "").strip()
-        if not CHESSCOM_URL.match(url):
-            raise TreasureError("Paste the link to your finished game (it starts with https://www.chess.com/).")
-        clean = {"game_url": url}
+        clean = {"played": True}          # no link: a parent checks with the player, then taps Approve
     else:
         cats = payload.get("categories")
         if not isinstance(cats, list) or not cats or any(c not in day_row["cfg"]["cats"] for c in cats):

@@ -35,11 +35,14 @@
 .tr-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
 .tr-item { display: flex; flex-direction: column; gap: 6px; }
 .tr-ready { border: 1px solid #f5b83d; }
-.tr-sw { height: 70px; border-radius: 10px; display: flex; align-items: flex-end; padding: 6px 8px; font-size: .78em; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000a; border: 2px solid #fff3; }
-.tr-sw.big { height: 120px; font-size: 1em; margin: 12px 0; }
+.tr-sw { position: relative; overflow: hidden; height: 70px; border-radius: 10px; display: flex; align-items: flex-end; padding: 6px 8px; font-size: .78em; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000a; border: 2px solid #fff3; }
+.tr-sw.big { height: 150px; font-size: 1em; margin: 12px 0; }
 .tr-sw.bg { background: linear-gradient(180deg, hsl(var(--h) 55% 42%) 0%, hsl(var(--h) 50% 22%) 62%, #151821 100%); }
 .tr-sw.aura { background: #1a1d29; box-shadow: inset 0 0 28px var(--c); }
 .tr-sw.trail { background: repeating-linear-gradient(115deg, #2a2f45 0 12px, #3a4260 12px 14px); }
 .tr-glow { animation: tr-pulse 1.8s ease-in-out infinite; }
 @keyframes tr-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .tr-glow { animation: none; } }
+
+.tr-sw.bg .skyline { position: absolute; inset: 0; }
+.tr-sw.bg span { position: relative; z-index: 1; background: #1b1030cc; border-radius: 6px; padding: 2px 8px; }

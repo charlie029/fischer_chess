@@ -327,11 +327,17 @@ class TreasureTest(Base):
         self.assertEqual({r["platform"] for r in s["requests"] if r["confirmed"]}, {"fischer", "chesscom"})
 
     def test_bad_reports_are_refused(self):
-        for platform, payload in (("chesscom", {"game_url": "http://evil.example/x"}), ("chesscom", {}),
-                                  ("chesstempo", {"categories": []}), ("chesstempo", {"categories": ["blitz"]}),
+        for platform, payload in (("chesstempo", {"categories": []}), ("chesstempo", {"categories": ["blitz"]}),
                                   ("fischer", {})):
             with self.assertRaises(treasure.TreasureError):
                 treasure.submit_claim(self.conn, self.uid, platform, payload, NOON)
+
+    def test_a_chesscom_report_needs_no_link(self):
+        cid = treasure.submit_claim(self.conn, self.uid, "chesscom", {}, NOON)
+        self.assertEqual(treasure.pending_claims(self.conn, self.uid)[0]["payload"], {"played": True})
+        self.assertEqual(self.req(self.state(), "chesscom")["status"], "waiting")
+        treasure.approve_claims(self.conn, self.uid, [cid], NOON)
+        self.assertEqual(self.req(self.state(), "chesscom")["status"], "confirmed")
 
     def test_resubmitting_does_not_add_a_claim(self):
         treasure.submit_claim(self.conn, self.uid, "chesscom", {"game_url": "https://www.chess.com/game/live/5"}, NOON)
