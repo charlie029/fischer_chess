@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fischer Chess</title>
 <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+<link rel="stylesheet" href="/static/team.css">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; min-height: 100vh; }
@@ -395,6 +396,7 @@
       <span style="color:#4ecca3;font-weight:bold;font-size:1.1em;">👤 <span id="current-user-name"></span></span>
       <span id="streak-display" style="margin-left:16px;font-size:.95em;"></span>
       <div id="egg-widget" role="status" style="margin-top:6px;font-size:.85em;color:#ccc;"></div>
+      <div id="team-strip" role="region" aria-label="Your team" style="display:none"></div>
       <div id="partner-card" role="region" aria-label="Partner Pokémon"></div>
       <a href="#" id="user-profile-link" style="margin-left:12px;color:#8bb4f0;">My Profile</a>
       <a href="#" id="user-tour-link" style="margin-left:12px;color:#f5b83d;">🗺️ World Tour</a>
@@ -616,6 +618,7 @@
 <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="/static/team.js"></script>
 <script>
 let puzzles = [], idx = 0, game = null, solved = false;
 let moveHistory = [], redoStack = [];
@@ -1456,7 +1459,7 @@ let partnerState = null, partnerCandidates = [], partnerFood = [];
 
 async function loadPartner() {
   const el = document.getElementById('partner-card');
-  if (!activeProfile) { partnerState = null; el.style.display = 'none'; return; }
+  if (!activeProfile) { partnerState = null; el.style.display = 'none'; if (typeof teamRefresh === 'function') teamRefresh(); return; }
   try {
     const r = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/partner`).then(x => x.json());
     if (r.error) { el.style.display = 'none'; return; }
@@ -1464,6 +1467,7 @@ async function loadPartner() {
     partnerCandidates = r.candidates || [];
     partnerFood = r.food || [];
     renderPartner();
+    if (typeof teamRefresh === 'function') teamRefresh();
   } catch (e) { el.style.display = 'none'; }
 }
 
@@ -1907,9 +1911,11 @@ function renderBattleHud(opts = {}) {
       <div class="bta-pad foe"></div><div class="bta-pad me"></div>
       <div class="bta-mon foe"><img id="bt-foe-img" src="${btaSprite(foe, false)}" alt="${bEsc(b.trainer)}'s ${bEsc(foe.name)}"></div>
       <div class="bta-mon me"><img id="bt-me-img" src="${btaSprite(me, true)}" alt="Your ${bEsc(me.name)}"></div>
+      ${typeof teamMatesHtml === 'function' ? teamMatesHtml(b) : ''}
       ${btaBox('foe', foe, `${bEsc(b.trainer)}'s ${bEsc(foe.name)}`, from.foe)}
-      ${btaBox('me', me, `${bEsc(me.name)}<span class="bta-you">YOU</span>`, from.me)}
+      ${btaBox('me', me, (b.team || []).length > 1 ? `Your team<span class="bta-you">${(b.team || []).length}</span>` : `${bEsc(me.name)}<span class="bta-you">YOU</span>`, from.me)}
     </div>
+    <div id="tm-battle"></div>
     <div class="bta-info">
       <span class="bt-sub">⚔️ ATK ${me.attack} · 📈 Your rating ${fmtRating(b.player_rating)}${current && current.battle && current.rating ? ` · 🎯 this puzzle ${current.rating}` : ''}${b.filters_text ? ` · ${bEsc(b.filters_text)}` : ''}</span>
     </div>
@@ -1925,6 +1931,7 @@ function renderBattleHud(opts = {}) {
     img.onerror = () => { if (!img.src.endsWith(mon.image)) img.src = mon.image; };
     if (img.complete && img.naturalWidth) btaSize(img, back);
   }
+  if (typeof teamBattleBind === 'function') teamBattleBind(b, opts);
   if (!opts.final) {
     document.getElementById('bt-flee').onclick = fleeBattle;
     document.getElementById('bt-puzzle').onclick = () => loadBattlePuzzle(true);
@@ -2070,7 +2077,10 @@ function playBattleHit(b, done) {
   const last = b.last || {}, arena = document.getElementById('bt-arena');
   const finish = () => { btaSetHp('me', b.me.cur_hp, b.me.hp); btaSetHp('foe', b.foe.cur_hp, b.foe.hp);
                          btShown = {id: b.id, me: b.me.cur_hp, foe: b.foe.cur_hp}; };
-  if (!arena || !last.by || BT_REDUCED.matches) { finish(); if (done) done(); return; }
+  if (!arena || !last.by || BT_REDUCED.matches) {
+    if (last.combo && last.by === 'me' && typeof teamComboStill === 'function') teamComboStill(b, last.combo);
+    finish(); if (done) done(); return;
+  }
   const mine = last.by === 'me';
   const attacker = document.getElementById(mine ? 'bt-me-img' : 'bt-foe-img');
   const target = document.getElementById(mine ? 'bt-foe-img' : 'bt-me-img');
@@ -2109,7 +2119,8 @@ function playBattleHit(b, done) {
     const ar = attacker.getBoundingClientRect(), r = arena.getBoundingClientRect();
     const from = {x: ar.left - r.left + ar.width / 2, y: ar.top - r.top + ar.height / 2};
     const off = btaSpotlight(arena);
-    btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
+    if (mine && last.combo && typeof teamComboFx === 'function') teamComboFx(arena, b, last.combo, spot(), () => { impact(); setTimeout(off, 700); });
+    else btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
   }, 170);
 }
 
@@ -3173,6 +3184,7 @@ function loginUser(username) {
 
 function signOff() {
   oppReset();
+  TEAM = null; if (typeof renderTeamStrip === 'function') { renderTeamStrip(); applyKeepsakes(); }
   activeProfile = null;
   tourLast = null;
   localStorage.removeItem('fischer_user');

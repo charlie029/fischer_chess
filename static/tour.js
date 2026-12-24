@@ -34,7 +34,9 @@
     const y = (1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n;
     return [x - R.origin[0], y - R.origin[1]];
   }
-  const byKey = k => S.masters.find(m => m.key === k);
+  // Seattle is the home stop: today's treasure starts there. It is not a master, so it has no seal or requests.
+  const HOME = {key: 'seattle', name: 'Seattle', lat: 47.6062, lon: -122.3321, status: 'home'};
+  const byKey = k => S.masters.find(m => m.key === k) || (k === 'seattle' ? HOME : null);
 
   // ---- view (pan and zoom by changing the SVG viewBox) ----
   function box() { const r = svg.getBoundingClientRect(); return {w: r.width || 1, h: r.height || 1}; }
@@ -55,6 +57,7 @@
       m.label.style.display = (view.z >= 0.55 || k === selected) ? '' : 'none';
     }
     if (partnerEl) partnerEl.inner.setAttribute('transform', `scale(${1 / view.z})`);
+    if (window.TreasureUI) TreasureUI.rescale();
   }
   function zoomAt(factor, sx, sy) {      // sx, sy: screen point (px) that stays put
     const b = box();
@@ -121,9 +124,23 @@
       label.textContent = m.name;
       markerEls[m.key] = {outer, inner, label};
     }
+    drawHome();
+    if (window.TreasureUI) TreasureUI.draw();
     drawPartner();
     applyView();
     $('tour-credit').textContent = R.credit || '';
+  }
+
+  // The home stop (Seattle): a small house on the map, where the daily treasure starts.
+  function drawHome() {
+    const [x, y] = project(HOME.lon, HOME.lat);
+    const outer = el('g', {transform: `translate(${x} ${y})`, 'data-key': HOME.key, style: 'cursor:pointer'}, svg);
+    const inner = el('g', {}, outer);
+    el('circle', {r: 17, fill: selected === 'seattle' ? '#ffffffcc' : '#ffffffaa', stroke: '#2b2b6b', 'stroke-width': 3}, inner);
+    const t = el('text', {y: 7, 'text-anchor': 'middle', 'font-size': 20}, inner); t.textContent = '\u{1F3E0}';
+    const label = el('text', {x: 0, y: 38, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 800, fill: '#2b2b6b', stroke: '#fff', 'stroke-width': 4, 'paint-order': 'stroke'}, inner);
+    label.textContent = 'Seattle';
+    markerEls[HOME.key] = {outer, inner, label};
   }
 
   // ---- the partner Pokémon ----
@@ -152,6 +169,7 @@
     if (!to || !S.partner || partnerAt === key) return;
     partnerAt = key;
     if (key.indexOf('secret') !== 0) localStorage.setItem(PKEY, key);
+    if (window.TreasureUI) TreasureUI.onPartnerMoved(key);
     if (!partnerPos || calm()) { partnerPos = {x: to[0], y: to[1]}; if (partnerEl) partnerEl.outer.setAttribute('transform', `translate(${to[0]} ${to[1]})`); return; }
     const from = {x: partnerPos.x, y: partnerPos.y}, run = ++partnerRun;
     const dist = Math.hypot(to[0] - from.x, to[1] - from.y);
@@ -244,7 +262,8 @@
     return h + '</div>';
   }
   function renderPanel() {
-    const m = selected && byKey(selected);
+    if (window.TreasureUI && TreasureUI.active && (!selected || selected === 'seattle')) { TreasureUI.renderPanel($('tour-panel')); $('tour-stamp-count').textContent = `${S.seals}/${S.total}`; return; }
+    const m = selected && byKey(selected) && selected !== 'seattle' ? byKey(selected) : null;
     $('tour-panel').innerHTML = (m ? `<button class="p-link" id="tour-all" style="margin-bottom:10px">← Your tour</button>` + masterPanel(m) : overview()) + homeworkBox();
     document.querySelectorAll('[data-hw]').forEach(b => b.onclick = () => post(`${API}/requests/${encodeURIComponent(b.dataset.hw)}/homework`, {}));
     document.querySelectorAll('[data-hwres]').forEach(b => b.onclick = () => {
@@ -332,7 +351,11 @@
     if (S.unseen) rewardModal();
   }
   const act = (what, rkey) => post(`${API}/requests/${encodeURIComponent(rkey)}/${what}`);
-  function select(key) { selected = key; movePartnerTo(key); drawMap(); renderPanel(); }
+  function select(key) {
+    selected = key; movePartnerTo(key);
+    if (key === 'seattle' && window.TreasureUI) TreasureUI.setActive(true);   // the home stop opens today's treasure
+    drawMap(); renderPanel();
+  }
 
   // ---- pointer input: drag to pan, wheel and pinch to zoom, tap a marker ----
   const ptrs = new Map(); let moved = 0, pinch = 0, downKey = null;
@@ -371,5 +394,9 @@
   $('tour-passport-btn').onclick = () => S && passportModal();
   $('tour-credits-btn').onclick = () => creditsModal();
   window.addEventListener('resize', () => R && applyView());
-  load(true);
+  // What the treasure view needs from the map (kept small on purpose).
+  window.TourMap = {svg, el, project, esc, box, post, get S() { return S; }, get view() { return view; }, get R() { return R; },
+                    byKey, redraw: () => { drawMap(); renderPanel(); }, focus: focusOn, select, move: movePartnerTo, user: USER,
+                    open: openModal, close: closeModal, calm};
+  load(true).then(() => { if (window.TreasureUI) TreasureUI.start(); });
 })();

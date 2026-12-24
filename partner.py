@@ -230,12 +230,19 @@ def bag(conn, user_id):
         (user_id,))]
 
 
-def feed(conn, user_id, food_id):
-    """The active partner eats one food. Returns what changed, or raises PartnerError. Caller commits."""
-    row = conn.execute("SELECT pokemon_id FROM partner_active WHERE user_id = ?", (user_id,)).fetchone()
-    if not row or not _owned(conn, user_id, row[0]):
-        raise PartnerError("Pick a partner first.")
-    pid = row[0]
+def feed(conn, user_id, food_id, pokemon_id=None):
+    """A team member eats one food (the Fischer partner unless pokemon_id names another teammate).
+    Returns what changed, or raises PartnerError. Caller commits. Only that Pokémon gains."""
+    if pokemon_id is None:
+        row = conn.execute("SELECT pokemon_id FROM partner_active WHERE user_id = ?", (user_id,)).fetchone()
+        if not row or not _owned(conn, user_id, row[0]):
+            raise PartnerError("Pick a partner first.")
+        pid = row[0]
+    else:
+        import team
+        if isinstance(pokemon_id, bool) or not isinstance(pokemon_id, int) or pokemon_id not in team.slot_ids(conn, user_id).values():
+            raise PartnerError("Only a teammate can eat. Put that Pokémon on your team first.")
+        pid = pokemon_id
     food = conn.execute("SELECT id, tactic, points FROM partner_food "
                         "WHERE id = ? AND user_id = ? AND eaten_at IS NULL", (food_id, user_id)).fetchone() \
         if isinstance(food_id, int) and not isinstance(food_id, bool) else None

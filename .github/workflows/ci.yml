@@ -41,6 +41,7 @@ jobs:
           open("page.js", "w").write("\n".join(re.findall(r"<script>(.*?)</script>", h, re.S)))
           EOF
           node --check page.js
+          for f in static/*.js; do node --check "$f" || exit 1; done
 
       - name: Browser checks (verify/verify.py on a stand-in database)
         run: |

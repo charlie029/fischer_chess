@@ -802,17 +802,19 @@ def api_db_user_partner_feed(username):
 
 @app.route("/api/db/users/<username>/partner", methods=["PUT"])
 def api_db_user_partner_set(username):
-    from partner import set_partner, PartnerError
+    import team
+    from partner import get_partner
     user = db.get_user(username)
     if not user:
         return jsonify({"error": "User not found"}), 404
     body = request.get_json(silent=True) or {}
     conn = db.get_db()
     try:
-        state = set_partner(conn, user["id"], body.get("pokemon_id"))
+        team.assign(conn, user["id"], "fischer", body.get("pokemon_id"))
         conn.commit()
-        return jsonify({"partner": state})
-    except PartnerError as e:
+        return jsonify({"partner": get_partner(conn, user["id"])})
+    except team.TeamError as e:
+        conn.rollback()
         return jsonify({"error": str(e)}), 400
     finally:
         conn.close()
@@ -1075,6 +1077,169 @@ def api_db_user_chesstempo_resolve(username, claim_id, action):
         return jsonify({"error": str(e)}), 400
     finally:
         conn.close()
+
+
+# --- Team, Daily Treasure and team battles (v2.0: see team.py, treasure.py, combos.py) ---
+
+def _v2_call(username, fn, pin_required=False, status=200):
+    """Run fn(conn, user_id, body) for the team and treasure routes, with shared error handling."""
+    import team
+    import treasure
+    import battle as battle_mod
+    user = db.get_user(username)
+    if not user:
+        return jsonify({"error": "User not found"}), 404
+    body = request.get_json(silent=True) or {}
+    if pin_required:
+        denied = _check_parent_pin(body.get("pin"))
+        if denied:
+            return denied
+    conn = db.get_db()
+    try:
+        out = fn(conn, user["id"], body)
+        conn.commit()
+        return jsonify(out), status
+    except (team.TeamError, treasure.TreasureError, battle_mod.BattleError) as e:
+        conn.rollback()
+        return jsonify({"error": str(e)}), 400
+    finally:
+        conn.close()
+
+
+def _team_view(conn, uid):
+    import team
+    import treasure
+    out = team.state(conn, uid)
+    out["wearing"] = treasure.wearing(conn, uid)
+    out["keys"] = treasure.state(conn, uid)
+    out["keys"] = {"count": out["keys"]["keys"], "requests": [{k: r[k] for k in ("platform", "status", "confirmed")} for r in out["keys"]["requests"]],
+                   "chest": out["keys"]["chest"]["state"], "ready": len(out["keys"]["ready"])}
+    return out
+
+
+@app.route("/api/db/users/<username>/team", methods=["GET"])
+def api_db_user_team(username):
+    return _v2_call(username, lambda c, uid, b: _team_view(c, uid))
+
+
+@app.route("/api/db/users/<username>/team/<slot>", methods=["PUT"])
+def api_db_user_team_assign(username, slot):
+    import team
+    return _v2_call(username, lambda c, uid, b: (team.assign(c, uid, slot, b.get("pokemon_id")), _team_view(c, uid))[1])
+
+
+@app.route("/api/db/users/<username>/team/<slot>", methods=["DELETE"])
+def api_db_user_team_clear(username, slot):
+    import team
+    return _v2_call(username, lambda c, uid, b: (team.clear(c, uid, slot), _team_view(c, uid))[1])
+
+
+@app.route("/api/db/users/<username>/team/feed", methods=["POST"])
+def api_db_user_team_feed(username):
+    from partner import feed, PartnerError
+    import team
+
+    def go(conn, uid, body):
+        try:
+            result = feed(conn, uid, body.get("food_id"), body.get("pokemon_id"))
+        except PartnerError as e:
+            raise team.TeamError(str(e))
+        return dict(result, team=_team_view(conn, uid))
+    return _v2_call(username, go)
+
+
+@app.route("/api/db/users/<username>/treasure", methods=["GET"])
+def api_db_user_treasure(username):
+    import treasure
+    return _v2_call(username, lambda c, uid, b: treasure.state(c, uid))
+
+
+@app.route("/api/db/users/<username>/treasure/location", methods=["POST"])
+def api_db_user_treasure_location(username):
+    import treasure
+    return _v2_call(username, lambda c, uid, b: (treasure.set_location(c, uid, b.get("key")), treasure.state(c, uid))[1])
+
+
+@app.route("/api/db/users/<username>/treasure/claims", methods=["POST"])
+def api_db_user_treasure_claim(username):
+    import treasure
+    return _v2_call(username, lambda c, uid, b: (treasure.submit_claim(c, uid, b.get("platform"), b.get("payload")), treasure.state(c, uid))[1], status=201)
+
+
+@app.route("/api/db/users/<username>/treasure/claims/approve", methods=["POST"])
+def api_db_user_treasure_approve(username):
+    import treasure
+
+    def go(conn, uid, body):
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+            raise treasure.TreasureError("Pick the reports to confirm.")
+        earned = treasure.approve_claims(conn, uid, ids)
+        return dict(treasure.state(conn, uid), earned=earned)
+    return _v2_call(username, go, pin_required=True)
+
+
+@app.route("/api/db/users/<username>/treasure/claims/<int:claim_id>/return", methods=["POST"])
+def api_db_user_treasure_return(username, claim_id):
+    import treasure
+    return _v2_call(username, lambda c, uid, b: (treasure.return_claim(c, uid, claim_id, b.get("note")), treasure.state(c, uid))[1], pin_required=True)
+
+
+@app.route("/api/db/users/<username>/treasure/substitute", methods=["POST"])
+def api_db_user_treasure_substitute(username):
+    import treasure
+    return _v2_call(username, lambda c, uid, b: (treasure.substitute(c, uid, b.get("day") or treasure.today(), b.get("platform")), treasure.state(c, uid))[1], pin_required=True)
+
+
+@app.route("/api/db/users/<username>/treasure/config", methods=["PUT"])
+def api_db_user_treasure_config(username):
+    import treasure
+    return _v2_call(username, lambda c, uid, b: (treasure.set_config(c, uid, b.get("cfg")), treasure.state(c, uid))[1], pin_required=True)
+
+
+@app.route("/api/db/users/<username>/treasure/open", methods=["POST"])
+def api_db_user_treasure_open(username):
+    import treasure
+
+    def go(conn, uid, body):
+        day = body.get("day") or treasure.today()
+        treasure.refresh(conn, uid, day)
+        opened = treasure.open_chest(conn, uid, day)
+        return dict(treasure.state(conn, uid), opened=opened)
+    return _v2_call(username, go)
+
+
+@app.route("/api/db/users/<username>/treasure/equip", methods=["POST"])
+def api_db_user_treasure_equip(username):
+    import treasure
+
+    def go(conn, uid, body):
+        if body.get("unequip"):
+            treasure.unequip(conn, uid, body.get("unequip"))
+        else:
+            treasure.equip(conn, uid, body.get("key"))
+        return treasure.state(conn, uid)
+    return _v2_call(username, go)
+
+
+@app.route("/api/db/users/<username>/combodex", methods=["GET"])
+def api_db_user_combodex(username):
+    import combos
+
+    def go(conn, uid, body):
+        found = {r["combo_key"]: dict(r) for r in conn.execute("SELECT * FROM combodex WHERE user_id = ?", (uid,))}
+        sig = [dict(c, found=c["key"] in found, first_at=found.get(c["key"], {}).get("first_at")) for c in combos.catalog()]
+        sig_keys = {c["key"] for c in sig}
+        other = [{"key": k, "name": v["name"], "kind": v["kind"], "types": list(v["types"]), "found": True, "first_at": v["first_at"]}
+                 for k, v in found.items() if k not in sig_keys]
+        return {"effects": sig, "team_strikes": other, "found": len(found), "type_names": combos.TYPE_NAMES}
+    return _v2_call(username, go)
+
+
+@app.route("/api/db/users/<username>/battle/plan", methods=["POST"])
+def api_db_user_battle_plan(username):
+    import battle as battle_mod
+    return _v2_call(username, lambda c, uid, b: {"battle": battle_mod.set_plan(c, uid, b.get("mode"), b.get("pair"))})
 
 
 # --- Legendary Challenge (see legendary.py) ---

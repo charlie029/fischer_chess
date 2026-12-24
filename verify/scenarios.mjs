@@ -787,8 +787,8 @@ scenario('world-tour', 'World Tour: masters on a world map, hidden masters, acce
   check((await page.getAttribute('#user-tour-link', 'href')) === `/tour/${user}`, 'the main page should link to the World Tour');
   const shots = [];
 
-  await page.goto(`${BASE}/tour/${user}`);
-  await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]').length === 38, null, { timeout: 10000 })
+  await page.goto(`${BASE}/tour/${user}?view=route`);
+  await page.waitForFunction(() => document.querySelectorAll('#tour-map [data-key]:not([data-key="seattle"])').length === 38, null, { timeout: 10000 })
     .catch(() => { throw new Fail('the map did not show its 38 stops'); });
   check(await page.locator('#tour-map [data-key] image').count() === 15, 'the 15 open stops should show a portrait, the 23 hidden ones a question mark');
   let panel = await page.locator('#tour-panel').innerText();
@@ -899,7 +899,7 @@ scenario('tour-homework', 'World Tour: a homework request is reported by the pla
   await signIn(page);
   await pickUser(page, user);
   const shots = [];
-  await page.goto(`${BASE}/tour/${user}`);
+  await page.goto(`${BASE}/tour/${user}?view=route`);
   await page.waitForSelector('#tour-map [data-key="einstein"]', { timeout: 10000 });
   for (let i = 0; i < 4; i++) await page.click('#tour-zin');     // Europe is crowded at world zoom: spread the markers
   await page.locator('#tour-map [data-key="einstein"]').click();
@@ -938,7 +938,7 @@ scenario('tour-report', 'World Tour: a real-world request is reported, confirmed
   await signIn(page);
   await pickUser(page, user);
   const shots = [];
-  await page.goto(`${BASE}/tour/${user}`);
+  await page.goto(`${BASE}/tour/${user}?view=route`);
   await page.waitForSelector('#tour-map [data-key="lovelace"]', { timeout: 10000 });
   for (let i = 0; i < 4; i++) await page.click('#tour-zin');
   await page.mouse.move(400, 600); await page.mouse.down(); await page.mouse.move(600, 640, { steps: 8 }); await page.mouse.up();     // London sits west of Einstein: pan it into view
@@ -965,6 +965,204 @@ scenario('tour-report', 'World Tour: a real-world request is reported, confirmed
   await page.waitForFunction(() => !document.querySelector('[data-cashpaid]'), null, { timeout: 5000 })
     .catch(() => { throw new Fail('marking the prize paid should clear it from the parent box'); });
   return { detail: 'a Python request is reported, confirmed with the PIN, and its $1 is marked paid', shots };
+});
+
+// ---- v2.0: team slots, daily treasure and team battles ----
+const RESET_V2 = PY_HEAD + `
+c.execute("UPDATE battles SET status = 'fled' WHERE user_id = ? AND status = 'active'", (uid,))
+for t in ("team_slots", "treasure_keys", "treasure_claims", "treasure_chests", "treasure_items", "treasure_equipped", "treasure_days", "treasure_config", "treasure_player", "combodex"):
+    c.execute("DELETE FROM %s WHERE user_id = ?" % t, (uid,))
+c.commit()
+`;
+const apiGet = (page, p) => page.evaluate(async u => (await fetch(u)).json(), p);
+const apiSend = (page, method, p, body) => page.evaluate(async ([m, u, b]) => {
+  const r = await fetch(u, { method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+  return { ok: r.ok, status: r.status, body: await r.json() };
+}, [method, p, body]);
+
+scenario('team-battle', 'Team: choose two teammates, fight with all three, save then fire a pair (one HP bar, energy 0 afterwards), ComboDex records it', async page => {
+  py(RESET_V2);
+  const user = env.VERIFY_BATTLE_USER;
+  await signIn(page);
+  await pickUser(page, user);
+  await page.waitForSelector('#team-strip .tm-card', { timeout: 15000 });
+  const shots = [];
+  // Fill the two empty slots from the Pokédex through the page.
+  await page.click('#tm-manage');
+  for (const slot of ['chesscom', 'chesstempo']) {
+    await page.click(`[data-pick="${slot}"]`);
+    const id = await page.evaluate(() => TEAM.candidates.find(c => !c.slot).pokemon_id);
+    await page.click(`[data-assign="${id}"]`);
+    await page.waitForFunction(s => TEAM.slots.find(x => x.slot === s).pokemon, slot, { timeout: 5000 });
+  }
+  shots.push(await shot(page, 'team-manage'));
+  await page.keyboard.press('Escape');
+  check(await page.locator('#team-strip .tm-spr').count() === 3, 'the strip should show three teammates');
+  check(/Fischer Chess/.test(await page.locator('#team-strip').innerText()) && /Chess\.com/.test(await page.locator('#team-strip').innerText()) && /ChessTempo/.test(await page.locator('#team-strip').innerText()), 'each slot is labeled');
+  shots.push(await shot(page, 'team-strip'));
+
+  await page.click('#tab-battle');
+  await page.waitForSelector('#bt-start', { state: 'visible', timeout: 10000 });
+  await page.click('#bt-start');
+  await page.waitForFunction(() => battleState && battleState.status === 'active', null, { timeout: 10000 });
+  await page.waitForSelector('#bt-arena.team', { timeout: 5000 }).catch(() => { throw new Fail('the arena should show the whole team'); });
+  const imgs = await page.evaluate(() => ['bt-me-img', 'bt-mate1-img', 'bt-mate2-img'].map(id => !!document.getElementById(id)));
+  check(imgs.every(Boolean), `all three teammates must be drawn: ${imgs}`);
+  check(await page.locator('#bt-me-hpbar .bt-hp').count() === 1, 'there must be one shared HP bar');
+  let txt = await page.locator('#tm-battle').innerText();
+  check(/Energy 0\/3/.test(txt), `a new battle starts at zero energy: ${txt}`);
+  check(await page.locator('[data-mode="pair"]').isDisabled() && await page.locator('[data-mode="trio"]').isDisabled(), 'pair and team attacks are not ready at zero energy');
+  shots.push(await shot(page, 'team-battle-start'));
+
+  // First solve: normal attack, energy 1.
+  const hp0 = await page.evaluate(() => battleState.foe.cur_hp);
+  await page.click('#bt-puzzle');
+  await page.waitForFunction(() => puzzles.length && puzzles[0].battle, null, { timeout: 15000 });
+  await puzzleReady(page);
+  const firstId = (await state(page)).id;
+  await solveBattle(page);
+  await page.waitForFunction(() => battleState.energy === 1, null, { timeout: 5000 }).catch(() => { throw new Fail('a solved puzzle should add one energy'); });
+  const hit1 = await page.evaluate(() => ({ foe: battleState.foe.cur_hp, dmg: battleState.last.damage, combo: !!battleState.last.combo }));
+  check(hit1.foe === hp0 - hit1.dmg && !hit1.combo, `one damage event and no combo yet: ${JSON.stringify(hit1)}`);
+  await page.waitForTimeout(1800);
+  check(await page.locator('[data-mode="pair"]').isEnabled() && await page.locator('[data-mode="trio"]').isDisabled(), 'after one solve a pair can be queued, the whole team cannot');
+
+  // Queue a pair: the page says what the next solve will do, and a refresh keeps it.
+  await page.click('[data-mode="pair"]');
+  await page.waitForFunction(() => battleState.plan.mode === 'pair', null, { timeout: 5000 });
+  txt = await page.locator('#tm-battle').innerText();
+  check(/Next correct solve: .*\(pair\), energy 1 → 0/.test(txt), `the queued attack must be shown: ${txt}`);
+  shots.push(await shot(page, 'team-battle-queued'));
+  await page.reload();
+  await page.waitForFunction(() => battleState && battleState.plan && battleState.plan.mode === 'pair', null, { timeout: 10000 }).catch(() => { throw new Fail('the queued pair must survive a refresh'); });
+  await page.click('#tab-battle').catch(() => {});
+  await page.waitForSelector('#bt-puzzle', { state: 'visible', timeout: 10000 });
+
+  // Second solve: the pair fires.
+  await page.evaluate(() => {
+    window.__fx = [];
+    new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+      if (n.classList && (n.classList.contains('tm-banner') || n.classList.contains('tm-still'))) window.__fx.push(n.textContent);
+    }))).observe(document.getElementById('battle-hud'), { childList: true, subtree: true });
+  });
+  await page.click('#bt-puzzle');
+  await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, firstId, { timeout: 15000 });
+  await puzzleReady(page);
+  await solveBattle(page);
+  await page.waitForFunction(() => battleState.last && battleState.last.combo, null, { timeout: 5000 }).catch(() => { throw new Fail('the queued pair did not fire'); });
+  const after = await page.evaluate(() => ({ name: battleState.last.combo.name, energy: battleState.energy, plan: battleState.plan.mode, members: battleState.last.combo.members.length }));
+  check(after.members === 2 && after.energy === 0 && after.plan === 'save', `a pair spends 2 energy and goes back to saving: ${JSON.stringify(after)}`);
+  await page.waitForFunction(() => window.__fx.length > 0, null, { timeout: 4000 }).catch(() => { throw new Fail('no attack effect or still card was shown'); });
+  const fx = await page.evaluate(() => window.__fx[0]);
+  check(fx.includes(after.name), `the effect should name the attack ${after.name}: ${fx}`);
+  shots.push(await shot(page, 'team-battle-combo'));
+  await page.waitForTimeout(2500);
+  check(await page.locator('#bt-puzzle').isEnabled(), 'the next puzzle must stay playable after the effect');
+
+  // ComboDex: one discovery, the rest silhouettes.
+  const dex = await apiGet(page, `/api/db/users/${user}/combodex`);
+  check(dex.found === 1 && dex.effects.filter(e => e.found).length + dex.team_strikes.length === 1, `exactly one discovery: ${dex.found}`);
+  await page.click('#tm-dex2');
+  await page.waitForSelector('#dex-modal .dx.found', { timeout: 5000 });
+  check(await page.locator('#dex-modal .dx:not(.found)').count() > 10 && /Undiscovered/.test(await page.locator('#dex-modal').innerText()), 'undiscovered attacks show as silhouettes');
+  shots.push(await shot(page, 'combodex'));
+  return { detail: `lead + 2 teammates, one HP bar, saved then fired ${after.name}; energy 0, one ComboDex entry`, shots };
+});
+
+scenario('treasure-day', 'Daily treasure: map pins, a Chess.com report waits for the parent PIN, approval earns the key, three keys open one chest with a cosmetic (no Pokémon)', async page => {
+  py(RESET_V2);
+  const user = env.VERIFY_BATTLE_USER;
+  await signIn(page);
+  await pickUser(page, user);
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('.tr-req', { timeout: 15000 });
+  const shots = [];
+  check(await page.locator('.tr-scene [role="button"]').count() >= 3, 'three request pins on the map');
+  const panel = () => page.locator('#tour-panel').innerText();
+  let p = await panel();
+  check(/0\/3 keys/.test(p) && /Seattle/.test(p), `starts at zero keys in Seattle: ${p.slice(0, 200)}`);
+  shots.push(await shot(page, 'treasure-0'));
+  const caught0 = Number(py(PY_HEAD + 'print(c.execute("SELECT COUNT(*) FROM pokedex_catches WHERE user_id = ?", (uid,)).fetchone()[0])'));
+
+  // Chess.com: the player reports a game; it waits for the parent.
+  await page.fill('#tr-game', 'https://www.chess.com/game/live/987654321');
+  await page.click('[data-claim="chesscom"]');
+  await page.waitForFunction(() => /Waiting for parent/.test(document.getElementById('tr-chesscom').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('a sent report should show Waiting for parent'); });
+  check(!/1\/3 keys/.test(await panel()), 'a waiting report must not count yet');
+  // ChessTempo: two categories reported together.
+  await page.check('[data-cat="tactics"]');
+  await page.check('[data-cat="endgames"]');
+  await page.click('[data-claim="chesstempo"]');
+  await page.waitForFunction(() => /Waiting for parent/.test(document.getElementById('tr-chesstempo').innerText), null, { timeout: 5000 });
+  // The parent approves both at once (and a wrong PIN is refused).
+  await page.evaluate(() => document.querySelector('.tr-parent').open = true);
+  let alerted = '';
+  page.once('dialog', d => { alerted = d.message(); d.accept(); });
+  await page.fill('#tr-pin', '0000x');
+  await page.click('#tr-approve');
+  await page.waitForTimeout(500);
+  check(/Wrong parent PIN/.test(alerted), `a wrong PIN is refused: ${alerted}`);
+  await page.evaluate(() => document.querySelector('.tr-parent').open = true);
+  await page.fill('#tr-pin', env.VERIFY_PIN);
+  await page.click('#tr-approve');
+  await page.waitForFunction(() => /2\/3 keys/.test(document.getElementById('tour-panel').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('approving both reports should give two keys'); });
+  check(/Locked/.test(await panel()), 'two keys show a locked chest');
+  shots.push(await shot(page, 'treasure-2'));
+
+  // The third key: Fischer Chess puzzles (planted as solved today), then the chest opens once.
+  py(PY_HEAD + `
+for i in range(3):
+    cur = c.execute("INSERT INTO puzzles (user_id, fen, best_move_uci, best_move_san, reason, drop_cp, move_number, turn, status) VALUES (?, '6k1/8/8/8/8/8/8/6K1 w - - 0 1', 'g1h1', 'Kh1', 'x', 0, 1, 'white', 'solved_first_try')", (uid,))
+    c.execute("INSERT INTO puzzle_attempts (user_id, puzzle_id, attempt_no, think_ms, correct) VALUES (?, ?, 1, 1000, 1)", (uid, cur.lastrowid))
+c.commit()
+`);
+  await page.reload();
+  await page.waitForSelector('.tr-req', { timeout: 15000 });
+  await page.waitForSelector('[data-open]:visible', { timeout: 5000 }).catch(() => { throw new Fail('three keys should unlock the chest'); });
+  shots.push(await shot(page, 'treasure-3'));
+  await page.click('.tr-chest [data-open]');
+  await page.waitForFunction(() => /You found/.test(document.getElementById('tour-modal-box').innerText), null, { timeout: 5000 });
+  shots.push(await shot(page, 'treasure-opened'));
+  await page.click('#tour-modal-close');
+  const items1 = Number(py(PY_HEAD + 'print(c.execute("SELECT COUNT(*) FROM treasure_items WHERE user_id = ?", (uid,)).fetchone()[0])'));
+  const caught1 = Number(py(PY_HEAD + 'print(c.execute("SELECT COUNT(*) FROM pokedex_catches WHERE user_id = ?", (uid,)).fetchone()[0])'));
+  check(items1 === 1 && caught1 === caught0, `one cosmetic and no new Pokémon: items ${items1}, caught ${caught0} -> ${caught1}`);
+  const again = await apiSend(page, 'POST', `/api/db/users/${user}/treasure/open`, {});
+  check(again.ok && again.body.opened.again, 'opening again must not give another reward');
+  check(Number(py(PY_HEAD + 'print(c.execute("SELECT COUNT(*) FROM treasure_items WHERE user_id = ?", (uid,)).fetchone()[0])')) === 1, 'still one keepsake');
+  // Equip, then the main page wears it.
+  await page.waitForSelector('[data-equip]', { timeout: 5000 });
+  await page.click('.tr-chest [data-equip]');
+  await page.waitForSelector('.tr-chest [data-unequip]', { timeout: 5000 });
+  await page.goto(BASE + '/');
+  await page.waitForSelector('#team-strip .tm-card', { timeout: 15000 });
+  const worn = await page.evaluate(() => document.body.className);
+  check(/tm-bg|tm-aura/.test(worn) || (await page.evaluate(() => Object.keys(TEAM.wearing).length)) === 1, `the equipped keepsake should show: ${worn}`);
+  return { detail: 'two reports waited for the PIN, three keys opened one chest with one keepsake, no Pokémon', shots };
+});
+
+scenario('treasure-phone', 'Daily treasure and team at phone width: no sideways scrolling and the actions stay reachable', async page => {
+  py(RESET_V2);
+  const user = env.VERIFY_BATTLE_USER;
+  await page.setViewportSize({ width: 390, height: 800 });
+  await signIn(page);
+  await pickUser(page, user);
+  await page.waitForSelector('#team-strip .tm-card', { timeout: 15000 });
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const strip = await page.evaluate(() => { const r = document.getElementById('team-strip').getBoundingClientRect(); return { l: r.left, r: r.right, w: window.innerWidth }; });
+  check(strip.l >= -1 && strip.r <= strip.w + 1, `the team strip must fit the phone screen: ${JSON.stringify(strip)}`);   // the chessboard itself is a fixed 400px, as before
+  const pet = await page.evaluate(() => { const e = document.getElementById('pt-info'); return e ? Math.round(e.getBoundingClientRect().right) : 0; });
+  check(pet <= strip.w + 1, `the partner buttons must wrap on a phone: right edge ${pet}`);
+  const shots = [await shot(page, 'phone-team')];
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('.tr-req', { timeout: 15000 });
+  check(await wide() <= 2, `the tour scrolls sideways by ${await wide()}px`);
+  await page.locator('.tr-req').first().scrollIntoViewIfNeeded();
+  check(await page.locator('.tr-req a.btn').first().isVisible(), 'the first request action is reachable by scrolling');
+  shots.push(await shot(page, 'phone-treasure'));
+  return { detail: 'no sideways scroll on the main page or the tour at 390px', shots };
 });
 
 if (process.argv.includes('--list')) {

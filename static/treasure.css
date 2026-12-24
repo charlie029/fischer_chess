@@ -1,0 +1,45 @@
+/* Daily treasure on the World Tour (static/treasure.js). Status is always a word and a symbol, never colour alone. */
+.tr-switch { display: flex; gap: 8px; margin-bottom: 14px; }
+.tr-switch .btn { flex: 1; }
+.tr-switch .btn[aria-pressed="true"] { outline: 2px solid #fff3; }
+.p-sum { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.tr-keys { color: #f5b83d; font-size: 1.1em; }
+.tr-where { margin: 0 0 12px; }
+.tr-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.tr-head b { display: inline; margin: 0; }
+.tr-ic { font-size: 1.3em; }
+.tr-teammate { color: #aab; font-size: .85em; }
+.tr-status { font-size: .85em; font-weight: 700; margin-bottom: 8px; }
+.tr-status.confirmed { color: #4cc38a; }
+.tr-status.waiting { color: #f5b83d; }
+.tr-status.needs_review { color: #ff8e82; }
+.tr-status.in_progress { color: #aab; }
+.tr-req.confirmed { border: 1px solid #4cc38a66; }
+.tr-req.waiting { border: 1px dashed #f5b83d99; }
+.tr-req.needs_review { border: 1px solid #ff8e8299; }
+.tr-note { color: #ffb0a8; }
+.tr-sub { color: #cfa7ff; }
+.tr-lab { display: block; font-size: .78em; color: #8b93a8; margin: 10px 0 4px; }
+.tr-in { width: 100%; background: #12151d; color: #e8ecf7; border: 1px solid #3a4260; border-radius: 8px; padding: 10px; font-size: .95em; margin-bottom: 8px; min-height: 40px; }
+.tr-in.s { width: 70px; display: inline-block; padding: 6px; margin: 0 4px; min-height: 0; }
+.tr-cats { display: grid; gap: 6px; margin: 8px 0; }
+.tr-cat { display: flex; gap: 10px; align-items: flex-start; background: #1f2432; border-radius: 8px; padding: 8px 10px; font-size: .9em; cursor: pointer; }
+.tr-cat input { margin-top: 4px; width: 20px; height: 20px; }
+.tr-cat.done { border: 1px solid #4cc38a66; }
+.tr-cat small { color: #8b93a8; }
+.tr-req a.btn, .tr-req .btn, .tr-chest .btn { margin: 4px 6px 4px 0; text-decoration: none; }
+.tr-pend { align-items: center; gap: 8px; border-bottom: 1px solid #2b3142; padding-bottom: 6px; }
+.tr-pend input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; }
+.tr-cfg { display: grid; gap: 6px; font-size: .88em; }
+.tr-parent summary { cursor: pointer; margin-bottom: 8px; }
+.tr-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+.tr-item { display: flex; flex-direction: column; gap: 6px; }
+.tr-ready { border: 1px solid #f5b83d; }
+.tr-sw { height: 70px; border-radius: 10px; display: flex; align-items: flex-end; padding: 6px 8px; font-size: .78em; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000a; border: 2px solid #fff3; }
+.tr-sw.big { height: 120px; font-size: 1em; margin: 12px 0; }
+.tr-sw.bg { background: linear-gradient(180deg, hsl(var(--h) 55% 42%) 0%, hsl(var(--h) 50% 22%) 62%, #151821 100%); }
+.tr-sw.aura { background: #1a1d29; box-shadow: inset 0 0 28px var(--c); }
+.tr-sw.trail { background: repeating-linear-gradient(115deg, #2a2f45 0 12px, #3a4260 12px 14px); }
+.tr-glow { animation: tr-pulse 1.8s ease-in-out infinite; }
+@keyframes tr-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tr-glow { animation: none; } }
