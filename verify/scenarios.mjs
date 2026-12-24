@@ -1027,11 +1027,13 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   await page.waitForTimeout(1800);
   check(await page.locator('[data-mode="pair"]').isEnabled() && await page.locator('[data-mode="trio"]').isDisabled(), 'after one solve a pair can be queued, the whole team cannot');
 
+  check(/Tap Pair · 2 to make your next solve a team attack/.test(await page.locator('#tm-battle').innerText()), 'the page should say how to queue a team attack');
   // Queue a pair: the page says what the next solve will do, and a refresh keeps it.
   await page.click('[data-mode="pair"]');
   await page.waitForFunction(() => battleState.plan.mode === 'pair', null, { timeout: 5000 });
   txt = await page.locator('#tm-battle').innerText();
   check(/Next correct solve: .*\(pair\), energy 1 → 0/.test(txt), `the queued attack must be shown: ${txt}`);
+  await page.locator('#tm-battle').scrollIntoViewIfNeeded();
   shots.push(await shot(page, 'team-battle-queued'));
   await page.reload();
   await page.waitForFunction(() => battleState && battleState.plan && battleState.plan.mode === 'pair', null, { timeout: 10000 }).catch(() => { throw new Fail('the queued pair must survive a refresh'); });
@@ -1048,6 +1050,8 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   check(after.members === 2 && after.energy === 0 && after.plan === 'save', `a pair spends 2 energy and goes back to saving: ${JSON.stringify(after)}`);
   await page.waitForSelector('#tm-watch-btn', { timeout: 5000 }).catch(() => { throw new Fail('a Watch button should appear after a team attack'); });
   check(await page.locator('#tm-watch').count() === 0, 'the attack must not play until the player taps Watch');
+  await page.locator('#tm-watch-btn').scrollIntoViewIfNeeded();
+  shots.push(await shot(page, 'team-battle-watch-button'));
   check((await page.locator('#tm-watch-btn').innerText()).includes(after.name), 'the Watch button names the attack');
   await page.click('#tm-watch-btn');
   await page.waitForSelector('#tm-watch .tw-stage', { timeout: 3000 });

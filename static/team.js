@@ -201,7 +201,9 @@ function teamBattleBind(b, opts = {}) {
     }).join('') + '</div>';
   }
   const what = nx.name ? `<b>${teamEsc(nx.name)}</b> (${nx.kind === 'trio' ? 'whole team' : 'pair'}), energy ${e} → ${nx.energy_after}` : `Normal attack, energy ${e} → ${nx.energy_after != null ? nx.energy_after : after}`;
-  h += `<div class="tm-next" role="status" aria-live="polite">Next correct solve: ${what}</div><div class="tm-dexrow"><button id="tm-dex2">ComboDex</button>
+  const hint = plan.mode === 'save' && (can.pair || can.trio)
+    ? `<div class="tm-hint-line">👉 Tap <b>${can.trio ? 'Trio · 3' : 'Pair · 2'}</b> to make your next solve a team attack. You'll get a button to watch it.</div>` : '';
+  h += `<div class="tm-next" role="status" aria-live="polite">Next correct solve: ${what}</div>${hint}<div class="tm-dexrow"><button id="tm-dex2">ComboDex</button>
     <small>Teammates: ${team.map(m => `${teamEsc(m.icon)} ${teamEsc(m.name)}`).join(' · ')}</small></div>`;
   box.innerHTML = h;
   box.querySelectorAll('[data-mode]').forEach(x => x.onclick = () => teamSetPlan(x.dataset.mode));

@@ -86,3 +86,5 @@ body.tm-aura #bt-arena img { filter: drop-shadow(0 0 8px var(--tm-aura)); }
   .tm-watchbtn, .tw-hero, .tw-orb, .tw-bloom, .tw-name, .tw-part { animation: none !important; }
   .tw-orb, .tw-part { display: none; } .tw-hero, .tw-bloom, .tw-name { opacity: 1; }
 }
+
+.tm-hint-line { background: #2a1d4a; border: 1px dashed #c9a7ff; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: .92em; color: #e8defa; }
