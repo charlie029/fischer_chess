@@ -1236,12 +1236,6 @@ def api_db_user_combodex(username):
     return _v2_call(username, go)
 
 
-@app.route("/api/db/users/<username>/battle/plan", methods=["POST"])
-def api_db_user_battle_plan(username):
-    import battle as battle_mod
-    return _v2_call(username, lambda c, uid, b: {"battle": battle_mod.set_plan(c, uid, b.get("mode"), b.get("pair"))})
-
-
 # --- Legendary Challenge (see legendary.py) ---
 # The player claims a task; a parent confirms it with the same PIN as the ChessTempo claims.
 

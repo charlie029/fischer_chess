@@ -621,6 +621,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="/static/skylines.js"></script>
 <script src="/static/team.js"></script>
+<script src="/static/teamfx.js"></script>
 <script>
 let puzzles = [], idx = 0, game = null, solved = false;
 let moveHistory = [], redoStack = [];
@@ -1951,7 +1952,7 @@ const btaTypeOf = id => BTA_TYPES[id - 1] || 'n';
 
 // Play the move for `type` from point A to point B (arena pixels); crit makes it bigger. done() runs
 // when it lands. Everything it adds to the arena removes itself.
-function btaFx(arena, type, A, B, crit, done) {
+function btaFx(arena, type, A, B, crit, done, opts = {}) {
   const live = [], dx = B.x - A.x, dy = B.y - A.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
   const k = crit ? 1.5 : 1;
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -1979,7 +1980,8 @@ function btaFx(arena, type, A, B, crit, done) {
                {clipPath: 'inset(0 0 0 0)', opacity: 1, offset: .75}, {clipPath: 'inset(0 0 0 0)', opacity: 0}], {duration: ms, fill: 'both'});
     return n;
   };
-  const wash = (color, ms) => { const n = document.createElement('div'); n.className = 'bta-flashall'; n.style.background = color;
+  const wash = (color, ms) => { if (opts.quiet) return;     // a team attack draws one glow of its own
+    const n = document.createElement('div'); n.className = 'bta-flashall'; n.style.background = color;
     arena.appendChild(n); live.push(n); n.animate([{opacity: 0}, {opacity: .5, offset: .3}, {opacity: 0}], {duration: ms}); };
   const T = {
     // Thunderbolt: a jagged bolt that flickers, with a yellow flash.
@@ -2079,7 +2081,10 @@ function playBattleHit(b, done) {
   const last = b.last || {}, arena = document.getElementById('bt-arena');
   const finish = () => { btaSetHp('me', b.me.cur_hp, b.me.hp); btaSetHp('foe', b.foe.cur_hp, b.foe.hp);
                          btShown = {id: b.id, me: b.me.cur_hp, foe: b.foe.cur_hp}; };
-  if (!arena || !last.by || BT_REDUCED.matches) { finish(); if (done) done(); return; }
+  if (!arena || !last.by || BT_REDUCED.matches) {
+    if (last.combo && last.by === 'me' && typeof teamComboStill === 'function') teamComboStill(b, last.combo);
+    finish(); if (done) done(); return;
+  }
   const mine = last.by === 'me';
   const attacker = document.getElementById(mine ? 'bt-me-img' : 'bt-foe-img');
   const target = document.getElementById(mine ? 'bt-foe-img' : 'bt-me-img');
@@ -2118,7 +2123,8 @@ function playBattleHit(b, done) {
     const ar = attacker.getBoundingClientRect(), r = arena.getBoundingClientRect();
     const from = {x: ar.left - r.left + ar.width / 2, y: ar.top - r.top + ar.height / 2};
     const off = btaSpotlight(arena);
-    btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
+    if (mine && last.combo && typeof teamComboFx === 'function') teamComboFx(arena, b, last.combo, spot(), () => { impact(); setTimeout(off, 700); });   // everyone attacks, in the arena
+    else btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
   }, 170);
 }
 

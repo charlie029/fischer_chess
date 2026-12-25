@@ -107,14 +107,10 @@ def next_milestone(d):
 
 
 def previews(members_):
-    """The attacks the current team can make: every pair, and the trio when all three are filled."""
-    out = []
-    for i in range(len(members_)):
-        for j in range(i + 1, len(members_)):
-            out.append(dict(combos.describe([members_[i]["id"], members_[j]["id"]]), members=[i, j]))
-    if len(members_) == 3:
-        out.append(dict(combos.describe([m["id"] for m in members_]), members=[0, 1, 2]))
-    return out
+    """The team attack Team Power will fire: one, made by everyone on the team (none with a single teammate)."""
+    if len(members_) < 2:
+        return []
+    return [dict(combos.describe([m["id"] for m in members_]), members=list(range(len(members_))))]
 
 
 def state(conn, user_id):

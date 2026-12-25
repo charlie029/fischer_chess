@@ -375,71 +375,76 @@ class TeamBattleTest(Base):
         st = self.start()
         self.assertEqual([m["slot"] for m in st["team"]], ["fischer", "chesscom", "chesstempo"])
         self.assertEqual(st["me"]["id"], CHARMANDER)
-        self.assertEqual(st["energy"], 0)
+        self.assertEqual(st["power"], 0)
         hp = st["foe"]["cur_hp"]
         out = self.hit()
         self.assertEqual(out["foe"]["cur_hp"], hp - out["last"]["damage"])
         self.assertEqual(out["me"]["cur_hp"], out["me"]["hp"])
 
-    def test_save_then_pair_spends_energy_and_records_one_discovery(self):    # B2
+    def test_three_solves_fill_the_meter_and_the_next_solve_is_a_team_attack(self):    # B2
         self.start()
+        for n in (1, 2, 3):
+            out = self.hit()
+            self.assertEqual((out["power"], "combo" in out["last"]), (n, False))
+        self.assertTrue(out["team_ready"])
+        self.assertEqual(out["next_attack"]["name"], combos.describe([CHARMANDER, SQUIRTLE, BULBASAUR])["name"])
         out = self.hit()
-        self.assertEqual(out["energy"], 1)
-        self.assertNotIn("combo", out["last"])
-        battle.set_plan(self.conn, self.uid, "pair", [0, 1])               # Charmander + Squirtle
-        self.conn.commit()
+        self.assertEqual(out["last"]["combo"]["kind"], "trio")
+        self.assertEqual(out["last"]["combo"]["members"], [0, 1, 2])
+        self.assertEqual((out["power"], out["team_ready"]), (0, False))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM combodex").fetchone()[0], 1)
+
+    def test_a_miss_keeps_the_meter_and_a_full_meter_waits(self):             # B3
+        self.start()
+        for _ in range(3):
+            self.hit()
+        out = self.hit(ok=False)
+        self.assertEqual((out["power"], out["team_ready"], "combo" in out["last"]), (3, True, False))
+        out = battle.active_battle(self.conn, self.uid)
+        self.assertEqual(out["power"], 3)                                    # a refresh keeps it
         out = self.hit()
-        self.assertEqual(out["last"]["combo"]["name"], "Steam Ring")
-        self.assertEqual(out["last"]["combo"]["members"], [0, 1])
-        self.assertEqual(out["energy"], 0)
+        self.assertIn("combo", out["last"])
+
+    def test_the_same_lineup_is_one_discovery_however_often_it_fires(self):
+        self.start()
+        for _ in range(4):
+            out = self.hit()
+            if out["status"] != "active":
+                break
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM combodex").fetchone()[0], 1)
 
     def test_reversed_pair_is_the_same_effect(self):
         self.assertEqual(combos.describe([SQUIRTLE, CHARMANDER])["key"], combos.describe([CHARMANDER, SQUIRTLE])["key"])
 
-    def test_energy_survives_a_miss_and_a_queued_trio_fires_on_the_third_solve(self):   # B3
-        self.start()
-        self.hit()
-        self.hit()
-        out = self.hit(ok=False)
-        self.assertEqual(out["energy"], 2)
-        battle.set_plan(self.conn, self.uid, "trio")
-        self.conn.commit()
-        self.assertEqual(battle.active_battle(self.conn, self.uid)["plan"]["mode"], "trio")   # survives a refresh
-        out = self.hit(ok=False)                                            # a miss leaves it queued
-        self.assertEqual((out["energy"], out["plan"]["mode"]), (2, "trio"))
-        out = self.hit()
-        self.assertEqual(out["last"]["combo"]["kind"], "trio")
-        self.assertEqual(out["energy"], 0)
-
-    def test_choice_counts_the_energy_the_next_solve_earns(self):
-        self.start()
-        with self.assertRaises(battle.BattleError):
-            battle.set_plan(self.conn, self.uid, "pair")                    # 0 energy: the next solve gives only 1
-        self.hit()
-        battle.set_plan(self.conn, self.uid, "pair")                        # 1 energy: the next solve makes 2
-        with self.assertRaises(battle.BattleError):
-            battle.set_plan(self.conn, self.uid, "trio")
-
-    def test_energy_is_capped_and_cleared_at_the_end(self):
+    def test_power_is_capped_and_cleared_at_the_end(self):
         self.start()
         out = None
+        for _ in range(8):
+            out = self.hit()
+            self.assertLessEqual(out["power"], 3)
+            if out["status"] != "active":
+                break
+        if out["status"] != "active":
+            self.assertEqual(out["power"], 0)
+
+    def test_two_teammates_make_a_pair_attack_and_one_has_no_meter(self):    # TEAM-3
+        self.conn.execute("DELETE FROM team_slots WHERE slot = 'chesstempo'")
+        st = self.start()
+        self.assertEqual(len(st["team"]), 2)
+        for _ in range(3):
+            self.hit()
+        out = self.hit()
+        self.assertEqual((out["last"]["combo"]["kind"], out["last"]["combo"]["members"]), ("pair", [0, 1]))
+        battle.give_up(self.conn, self.uid)
+        self.conn.execute("DELETE FROM team_slots")
+        self.conn.commit()
+        st = self.start()
+        self.assertFalse(st["has_meter"])
         for _ in range(5):
             out = self.hit()
             if out["status"] != "active":
                 break
-            self.assertLessEqual(out["energy"], 3)
-        if out["status"] != "active":
-            self.assertEqual(out["energy"], 0)
-
-    def test_one_and_two_teammates_fight_and_combine(self):                 # TEAM-3
-        self.conn.execute("DELETE FROM team_slots WHERE slot = 'chesstempo'")
-        st = self.start()
-        self.assertEqual(len(st["team"]), 2)
-        self.hit()
-        with self.assertRaises(battle.BattleError):
-            battle.set_plan(self.conn, self.uid, "trio")
-        self.assertEqual(battle.set_plan(self.conn, self.uid, "pair")["plan"]["mode"], "pair")
+            self.assertEqual((out["power"], "combo" in out["last"]), (0, False))
 
     def test_every_legal_pairing_and_trio_has_an_effect(self):
         types = "gfwbnpedcrhikx"
@@ -459,13 +464,11 @@ class TeamBattleTest(Base):
         self.assertEqual(st["team"][0]["slot"], "chesscom")
         self.assertEqual(st["me"]["id"], SQUIRTLE)
 
-    def test_damage_is_unchanged_by_a_combo(self):
+    def test_damage_is_unchanged_by_a_team_attack(self):
         self.start()
-        a = self.hit()
-        battle.set_plan(self.conn, self.uid, "pair", [0, 1])
-        self.conn.commit()
-        b = self.hit()
-        self.assertEqual(a["last"]["damage"], b["last"]["damage"])
+        hits = [self.hit() for _ in range(4)]
+        self.assertIn("combo", hits[3]["last"])
+        self.assertEqual({h["last"]["damage"] for h in hits}, {hits[0]["last"]["damage"]})
 
 
 if __name__ == "__main__":

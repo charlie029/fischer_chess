@@ -987,7 +987,7 @@ const apiSend = (page, method, p, body) => page.evaluate(async ([m, u, b]) => {
   return { ok: r.ok, status: r.status, body: await r.json() };
 }, [method, p, body]);
 
-scenario('team-battle', 'Team: choose two teammates, fight with all three, save then fire a pair (one HP bar, energy 0 afterwards), ComboDex records it', async page => {
+scenario('team-battle', 'Team: choose two teammates, fight with all three, Team Power fills in three solves and the next solve is a team attack played in the arena, ComboDex records it', async page => {
   py(RESET_V2);
   const user = env.VERIFY_BATTLE_USER;
   await signIn(page);
@@ -1017,62 +1017,52 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   check(imgs.every(Boolean), `all three teammates must be drawn: ${imgs}`);
   check(await page.locator('#bt-me-hpbar .bt-hp').count() === 1, 'there must be one shared HP bar');
   let txt = await page.locator('#tm-battle').innerText();
-  check(/Energy 0\/3/.test(txt), `a new battle starts at zero energy: ${txt}`);
-  check(await page.locator('[data-mode="pair"]').isDisabled() && await page.locator('[data-mode="trio"]').isDisabled(), 'pair and team attacks are not ready at zero energy');
+  check(/Team Power/.test(txt) && /3 more solves to fill it/.test(txt), `a new battle starts with an empty Team Power meter: ${txt}`);
+  check(await page.locator('#tm-battle .tm-pip.on').count() === 0 && await page.locator('#tm-battle .tm-pip').count() === 3, 'three empty pips');
+  check(await page.locator('[data-mode]').count() === 0, 'there is nothing to choose: no Save, Pair or Trio buttons');
   shots.push(await shot(page, 'team-battle-start'));
 
-  // First solve: normal attack, energy 1.
+  // Three solves fill the meter. Every solve offers a Watch button and nothing plays by itself.
   const hp0 = await page.evaluate(() => battleState.foe.cur_hp);
-  await page.click('#bt-puzzle');
-  await page.waitForFunction(() => puzzles.length && puzzles[0].battle, null, { timeout: 15000 });
-  await puzzleReady(page);
-  const firstId = (await state(page)).id;
-  await solveBattle(page);
-  await page.waitForFunction(() => battleState.energy === 1, null, { timeout: 5000 }).catch(() => { throw new Fail('a solved puzzle should add one energy'); });
-  const hit1 = await page.evaluate(() => ({ foe: battleState.foe.cur_hp, dmg: battleState.last.damage, combo: !!battleState.last.combo }));
-  check(hit1.foe === hp0 - hit1.dmg && !hit1.combo, `one damage event and no combo yet: ${JSON.stringify(hit1)}`);
-  await page.waitForSelector('#tm-watch-btn', { timeout: 5000 }).catch(() => { throw new Fail('even a single attack should offer a Watch button'); });
-  check(/Watch attack/.test(await page.locator('#tm-watch-btn').innerText()), 'a normal attack is called "Watch attack"');
-  check(!/Teammates:|Take your time|Your rating/.test(await page.locator('#battle-hud').evaluate(e => [...e.querySelectorAll('*')].filter(n => !n.closest('.sr-only')).map(n => n.children.length ? '' : n.textContent).join(' '))), 'the clutter text should be gone from the battle panel');
-  shots.push(await shot(page, 'team-battle-after-solve'));
-  await page.waitForTimeout(1800);
-  check(await page.locator('[data-mode="pair"]').isEnabled() && await page.locator('[data-mode="trio"]').isDisabled(), 'after one solve a pair can be queued, the whole team cannot');
-
-  // Queue a pair: the page says what the next solve will do, and a refresh keeps it.
-  await page.click('[data-mode="pair"]');
-  await page.waitForFunction(() => battleState.plan.mode === 'pair', null, { timeout: 5000 });
+  let lastId = null;
+  for (let k = 1; k <= 3; k++) {
+    await page.click('#bt-puzzle');
+    await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, lastId, { timeout: 15000 });
+    await puzzleReady(page);
+    lastId = (await state(page)).id;
+    await solveBattle(page);
+    await page.waitForFunction(n => battleState.power === n, k, { timeout: 5000 }).catch(() => { throw new Fail(`solve ${k} should fill pip ${k}`); });
+    const hit = await page.evaluate(() => ({ foe: battleState.foe.cur_hp, dmg: battleState.last.damage, combo: !!battleState.last.combo }));
+    check(!hit.combo, `no team attack before the meter is full: ${JSON.stringify(hit)}`);
+    await page.waitForSelector('#tm-watch-btn', { timeout: 5000 }).catch(() => { throw new Fail('even a single attack should offer a Watch button'); });
+    check(/Watch attack/.test(await page.locator('#tm-watch-btn').innerText()), 'a normal attack is called "Watch attack"');
+    check(await page.locator('#bt-arena .bta-fx, #bt-arena .bta-dmg').count() === 0, 'the attack must wait for the Watch button');
+    await page.waitForTimeout(500);
+  }
+  check(await page.evaluate(() => battleState.foe.cur_hp) < hp0, 'the opponent lost HP right away');
   txt = await page.locator('#tm-battle').innerText();
-  check(/Next correct solve: .*\(pair\), energy 1 → 0/.test(txt), `the queued attack must be shown: ${txt}`);
-  await page.locator('#tm-battle').scrollIntoViewIfNeeded();
-  shots.push(await shot(page, 'team-battle-queued'));
-  await page.reload();
-  await page.waitForFunction(() => battleState && battleState.plan && battleState.plan.mode === 'pair', null, { timeout: 10000 }).catch(() => { throw new Fail('the queued pair must survive a refresh'); });
-  await page.click('#tab-battle').catch(() => {});
-  await page.waitForSelector('#bt-puzzle', { state: 'visible', timeout: 10000 });
+  check(/FULL! Your next solve is a team attack/.test(txt) && await page.locator('#tm-battle .tm-pip.on').count() === 3, `a full meter says so: ${txt}`);
+  shots.push(await shot(page, 'team-battle-full'));
 
-  // Second solve: the pair fires. The effect waits for the player's tap.
+  // The fourth solve is the team attack. It plays in the arena when the player taps Watch.
   await page.click('#bt-puzzle');
-  await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, firstId, { timeout: 15000 });
+  await page.waitForFunction(id => puzzles.length && puzzles[0].battle && puzzles[0].id !== id, lastId, { timeout: 15000 });
   await puzzleReady(page);
   await solveBattle(page);
-  await page.waitForFunction(() => battleState.last && battleState.last.combo, null, { timeout: 5000 }).catch(() => { throw new Fail('the queued pair did not fire'); });
-  const after = await page.evaluate(() => ({ name: battleState.last.combo.name, energy: battleState.energy, plan: battleState.plan.mode, members: battleState.last.combo.members.length }));
-  check(after.members === 2 && after.energy === 0 && after.plan === 'save', `a pair spends 2 energy and goes back to saving: ${JSON.stringify(after)}`);
-  await page.waitForSelector('#tm-watch-btn', { timeout: 5000 }).catch(() => { throw new Fail('a Watch button should appear after a team attack'); });
-  check(await page.locator('#tm-watch').count() === 0, 'the attack must not play until the player taps Watch');
-  await page.locator('#tm-watch-btn').scrollIntoViewIfNeeded();
-  shots.push(await shot(page, 'team-battle-watch-button'));
-  check((await page.locator('#tm-watch-btn').innerText()).includes(after.name), 'the Watch button names the attack');
+  await page.waitForFunction(() => battleState.last && battleState.last.combo, null, { timeout: 5000 }).catch(() => { throw new Fail('a full meter should fire a team attack on the next solve'); });
+  const after = await page.evaluate(() => ({ name: battleState.last.combo.name, power: battleState.power, members: battleState.last.combo.members.length, status: battleState.status }));
+  check(after.members === 3 && after.power === 0, `the team attack uses everyone and empties the meter: ${JSON.stringify(after)}`);
+  await page.waitForSelector('#tm-watch-btn', { timeout: 5000 });
+  check((await page.locator('#tm-watch-btn').innerText()).includes(after.name), 'the Watch button names the team attack');
+  check(await page.locator('#bt-arena .tmx, #bt-arena .bta-fx').count() === 0, 'the attack must not play until the player taps Watch');
   await page.click('#tm-watch-btn');
-  await page.waitForSelector('#tm-watch .tw-stage', { timeout: 3000 });
-  await page.waitForTimeout(2600);
-  const box = await page.locator('#tm-watch .tw-stage').boundingBox();
-  check(box.width >= Math.min(560, page.viewportSize().width * 0.9) - 4, `the attack card should be big: ${box.width}px`);
-  check((await page.locator('#tm-watch .tw-name').innerText()).includes(after.name), 'the card should name the attack');
-  check(await page.locator('#tm-watch .tw-foe img').count() === 1 && /-\d+/.test(await page.locator('#tm-watch .tw-dmg').innerText()), 'the opponent should be on the card and take the damage');
+  await page.waitForFunction(() => document.querySelectorAll('#bt-arena .bta-fx').length >= 3, null, { timeout: 4000 })
+    .catch(() => { throw new Fail('every teammate should fire its own move in the arena'); });
+  await page.waitForTimeout(1500);
   shots.push(await shot(page, 'team-battle-combo'));
-  await page.click('#tw-close');
-  check(await page.locator('#tm-watch').count() === 0, 'Close should dismiss the card');
+  check(await page.locator('#tm-watch, .tw-card').count() === 0, 'the team attack plays in the battle screen, not in a pop-up');
+  await page.waitForFunction(() => document.querySelectorAll('#bt-arena .bta-fx, #bt-arena .tmx').length === 0, null, { timeout: 6000 })
+    .catch(() => { throw new Fail('the effects should clean up after themselves'); });
   check(await page.locator('#bt-puzzle').isEnabled(), 'the next puzzle must stay playable');
   check(await page.locator('#tm-watch-btn').count() === 1, 'the attack can be watched again');
 
@@ -1083,7 +1073,7 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   await page.waitForSelector('#dex-modal .dx.found', { timeout: 5000 });
   check(await page.locator('#dex-modal .dx:not(.found)').count() > 10 && /Undiscovered/.test(await page.locator('#dex-modal').innerText()), 'undiscovered attacks show as silhouettes');
   shots.push(await shot(page, 'combodex'));
-  return { detail: `lead + 2 teammates, one HP bar, saved then fired ${after.name}; energy 0, one ComboDex entry`, shots };
+  return { detail: `lead + 2 teammates, one HP bar, Team Power filled, then ${after.name} fired in the arena; one ComboDex entry`, shots };
 });
 
 scenario('treasure-day', 'Daily treasure: map pins, a Chess.com report waits for the parent PIN, approval earns the key, three keys open one chest with a cosmetic (no Pokémon)', async page => {
