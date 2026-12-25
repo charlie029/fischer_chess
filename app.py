@@ -608,7 +608,7 @@ def api_db_update_puzzle_status(puzzle_id):
     attempt = data.get("attempt") if isinstance(data.get("attempt"), dict) else None
     result = db.update_puzzle_status(puzzle_id, status, attempt)
     return jsonify({"ok": True, "new_badges": result["new_badges"] or [], "caught": result["caught"],
-                    "egg": result["egg"], "deep_think": result["deep_think"],
+                    "egg": result["egg"], "food": result.get("food"), "deep_think": result["deep_think"],
                     "kotov": result["kotov"], "battle": result.get("battle")})
 
 

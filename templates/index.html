@@ -1414,6 +1414,7 @@ async function setPuzzleStatus(puzzleId, status, attempt) {
   if (data.deep_think) showDeepThink();
   if (data.kotov) showKotov();
   if (data.caught) showCatchNotification(data.caught);
+  if (data.food) showFoodFound(data.food);
   if (data.egg) { showEggNotification(data.egg); loadEggStatus(); }
   if (data.battle) updateBattle(data.battle);
   // The partner no longer grows from these puzzles, but it still celebrates a good solve.
@@ -2643,6 +2644,15 @@ function rarityLine(c, color) {
 }
 
 // Poké Ball drops in, shakes 3 times, clicks, then the Pokémon pops out (about 2.5s).
+// A solved puzzle sometimes turns up a food as well: say so and put it in the bag.
+function showFoodFound(f) {
+  queuePopup(`<div style="font-size:3em" aria-hidden="true">${f.emoji}</div>
+    <div role="status"><strong style="color:#ffd700;font-size:1.2em">You found ${bEsc(f.label)} food!</strong><br>
+    <span style="color:#ccc;font-size:.9em">+${f.points} ${bEsc(f.label)} points. It is in your food bag: feed it to a teammate.</span></div>`,
+    '#ffd700', 4200, () => { newFoodIds.add(f.id); if (typeof loadPartner === 'function') loadPartner(); });
+  chatMsg(`${f.emoji} You found ${bEsc(f.label)} food (+${f.points}). It is in your food bag.`, 'ok');
+}
+
 function showCatchNotification(c) {
   const color = RARITY_COLORS[c.rarity] || '#4ecca3';
   const ms = c.rarity === 'legendary' ? 6500 : c.rarity === 'rare' ? 5500 : 4800;

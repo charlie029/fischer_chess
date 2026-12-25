@@ -805,15 +805,19 @@ def update_puzzle_status(puzzle_id, status, attempt=None):
         from battle import on_attempt
         battle_state = on_attempt(conn, puzzle_id, attempt, bonus["deep_think"]) if attempt else None
         conn.commit()
-        result = {"new_badges": [], "caught": None, "egg": None, **bonus, "battle": battle_state}
+        result = {"new_badges": [], "caught": None, "egg": None, "food": None, **bonus, "battle": battle_state}
         if status in ("solved_first_try", "solved_retry"):
             row = conn.execute("SELECT user_id FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
             if row:
                 # Catch first so a new Pokédex milestone badge is awarded on this same solve.
+                fresh = not conn.execute("SELECT catch_rolled FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()[0]
                 result["caught"] = catch_for_puzzle(conn, row[0], puzzle_id,
                                                     status == "solved_first_try",
                                                     bonus=int(bonus["kotov"]),
                                                     deep_think=bonus["deep_think"])
+                if fresh:      # the food roll happens once per puzzle, with the catch roll
+                    from partner import find_food
+                    result["food"] = find_food(conn, row[0], puzzle_id, status == "solved_first_try")
                 result["egg"] = hatch_daily_egg(conn, row[0])
                 conn.commit()
                 result["new_badges"] = check_badges(conn, row[0])
