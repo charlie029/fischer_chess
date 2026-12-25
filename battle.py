@@ -31,6 +31,8 @@ import core_tactics
 import ratings
 import legendary as legendary_mod
 import partner as partner_mod
+import combos
+import team as team_mod
 from pokedex import NAMES, RARITY_POOLS, rarity_of, sprite
 
 # Base stats by rarity. Rarity helps, but thinking (crits) matters more.
@@ -81,7 +83,18 @@ def _row_to_state(row):
         return None
     st = json.loads(row["state"])
     st.update({"id": row["id"], "status": row["status"]})
+    # A battle that started before team battles fights with its one partner.
+    if "team" not in st:
+        st["team"] = [dict(st["me"], slot="fischer", icon="\u265f", type=combos.type_letter(st["me"]["id"]))]
+    st.setdefault("power", st.pop("energy", 0))      # Team Power: 0..3, fills on solves
+    st.pop("plan", None)
     return st
+
+
+def _team_mon(m):
+    """A teammate as the arena draws it (from team.members)."""
+    return dict(_mon(m["id"], m["level"]), pokemon_id=m["pokemon_id"], slot=m["slot"], icon=m["slot_icon"],
+                type=combos.type_letter(m["id"]))
 
 
 def active_battle(conn, user_id):
@@ -108,9 +121,10 @@ def start_battle(conn, user_id, rng=random, filters=None):
     """Start a battle with the player's partner. Caller commits. Returns the state."""
     if active_battle(conn, user_id):
         raise BattleError("You're already in a battle. Finish it or run away first.")
-    pm = partner_mod.get_partner(conn, user_id)
-    if not pm:
+    crew = team_mod.members(conn, user_id)
+    if not crew:
         raise BattleError("Pick a partner Pokémon first. It is the one that fights.")
+    pm = crew[0]        # the lead: the Fischer Chess partner, else the first filled slot
     try:
         filters = puzzle_filters.clean(filters)
     except puzzle_filters.FilterError as e:
@@ -125,10 +139,11 @@ def start_battle(conn, user_id, rng=random, filters=None):
     # The trainer's Pokémon: same rarity as the partner, but never legendary (a legendary partner
     # gets rare foes), so every partner faces a legendary at the same chance, rolled below.
     tier = "rare" if me["rarity"] == "legendary" else me["rarity"]
-    pool = sorted(RARITY_POOLS[tier] - {pm["pokemon_id"], me["id"]}) or sorted(RARITY_POOLS["common"])
+    mine = {m["pokemon_id"] for m in crew} | {m["id"] for m in crew}
+    pool = sorted(RARITY_POOLS[tier] - mine) or sorted(RARITY_POOLS["common"])
     foe_id = rng.choice(pool)
     # A small chance that the foe is a legendary: that starts the Legendary Challenge (legendary.py).
-    foe_id = legendary_mod.roll_appearance(conn, user_id, {pm["pokemon_id"], me["id"]}, rng) or foe_id
+    foe_id = legendary_mod.roll_appearance(conn, user_id, mine, rng) or foe_id
     foe = _mon(foe_id, me["level"])
     foe.update({"hp": FOE_HP + FOE_HP_PER_LEVEL * (me["level"] - 1),
                 "attack": FOE_ATTACK + (me["level"] - 1) // FOE_ATTACK_STEP})
@@ -139,6 +154,8 @@ def start_battle(conn, user_id, rng=random, filters=None):
         "turns": 0, "hit_puzzles": [], "log": [], "drop": None, "drop_note": None,
         "crits": 0, "tactics": {}, "filters": filters, "filters_text": puzzle_filters.describe(filters),
         "current": None,
+        # Team battle: everyone is drawn, the lead's HP and damage rules are used, Team Power starts empty.
+        "team": [_team_mon(m) for m in crew], "power": 0,
     }
     cur = conn.execute("INSERT INTO battles (user_id, pokemon_id, state) VALUES (?, ?, ?)",
                        (user_id, pm["pokemon_id"], json.dumps(state)))
@@ -149,10 +166,23 @@ def start_battle(conn, user_id, rng=random, filters=None):
 
 
 def with_rating(conn, user_id, st):
-    """Add the player's current rating to a battle state for the page (not saved)."""
+    """Add the player's current rating and the team's next attack to a battle state for the page (not saved)."""
     if st is not None:
         st["player_rating"] = ratings.summary(conn, user_id)
+        st.update(_next_attack(st))
     return st
+
+
+def _next_attack(st):
+    """What Team Power will do, for the page: how full it is, and the attack the next solve fires when it is full."""
+    team = st.get("team") or []
+    power = st.get("power", 0)
+    out = {"power": power, "max_power": MAX_POWER, "has_meter": len(team) >= 2, "team_ready": len(team) >= 2 and power >= MAX_POWER,
+           "next_attack": None}
+    if out["team_ready"]:
+        d = combos.describe([m["id"] for m in team])
+        out["next_attack"] = {"name": d["name"], "kind": d["kind"], "members": list(range(len(team)))}
+    return out
 
 
 def _attempt_count(conn, puzzle_id):
@@ -239,6 +269,30 @@ def _roll_drop(conn, user_id, st, rng):
     return partner_mod.grant_food(conn, user_id, st["id"], tactic, size), None
 
 
+MAX_POWER = 3
+
+
+def _fire_team(conn, user_id, st):
+    """Team Power: every solved puzzle fills one of three pips. Once it is full, the next solve is a team attack
+    with every teammate, and the meter starts again. A miss never touches it. With one teammate there is no meter.
+
+    The attack is presentation only: damage, HP, rating and food are decided elsewhere and never change here.
+    Returns the combo event for the page, or None when the solve just fills the meter."""
+    team = st.get("team") or []
+    if len(team) < 2:
+        return None
+    power = st.get("power", 0)
+    if power < MAX_POWER:
+        st["power"] = power + 1
+        return None
+    d = combos.describe([m["id"] for m in team])
+    new = conn.execute("INSERT OR IGNORE INTO combodex (user_id, combo_key, name, kind, types, first_at) "
+                       "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+                       (user_id, d["key"], d["name"], d["kind"], "".join(d["types"]))).rowcount == 1
+    st["power"] = 0
+    return dict(d, members=list(range(len(team))), new=new)
+
+
 def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
     """Apply one puzzle attempt to the owner's active battle, if any. Caller commits.
 
@@ -297,6 +351,10 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
         foe["cur_hp"] = max(0, foe["cur_hp"] - dmg)
         event.update({"by": "me", "kind": kind, "damage": dmg, "super": bool(bonus) and not retry})
         st["log"].append(f"{me['name']} attacks for {dmg}. {text}")
+        combo = _fire_team(conn, user_id, st)
+        if combo:
+            event["combo"] = combo
+            st["log"].append(f"Team attack: {combo['name']}!")
     else:
         dmg = foe["attack"]
         me["cur_hp"] = max(0, me["cur_hp"] - dmg)
@@ -316,6 +374,8 @@ def on_attempt(conn, puzzle_id, attempt, deep_think, rng=random):
     elif me["cur_hp"] <= 0:
         status = "lost"
         st["log"].append(f"{me['name']} fainted. Nothing is lost: try again any time!")
+    if status != "active":
+        st["power"] = 0             # Team Power never outlives its battle
     _save(conn, st["id"], st, status)
     st["status"] = status
     return with_rating(conn, user_id, st)

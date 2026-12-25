@@ -32,6 +32,41 @@ FOOD_POINTS = {"small": 6, "medium": 12, "large": 24}
 DAILY_FOOD_CAP = 3    # drops per local day; battles stay unlimited, extra wins just drop nothing
 
 
+# A solved standard puzzle can also turn up a food, on top of the Pokémon roll. It is one roll per puzzle (made
+# together with the catch roll, so re-solving cannot re-roll), counts against the same daily food limit as battle
+# drops, and is never given to a player who has no partner to feed.
+FOOD_FIND_ODDS = {"first": 12, "retry": 6}        # % chance for a first-try solve and for a solve after a miss
+FOOD_FIND_SIZES = (("small", 85), ("medium", 15))  # then how big it is (never large: that is a battle prize)
+
+
+def find_food(conn, user_id, puzzle_id, first_try, rng=None):
+    """Maybe find a food after solving a standard puzzle. Returns the food dict or None. Caller commits."""
+    import random
+    rng = rng or random
+    import team
+    if not team.members(conn, user_id):
+        return None
+    if food_today(conn, user_id) >= DAILY_FOOD_CAP:
+        return None
+    if rng.random() * 100 >= FOOD_FIND_ODDS["first" if first_try else "retry"]:
+        return None
+    row = conn.execute("SELECT tactics, lichess_id FROM puzzles WHERE id = ? AND user_id = ?", (puzzle_id, user_id)).fetchone()
+    if not row or row["lichess_id"]:
+        return None                                # battle puzzles drop food in battle, not here
+    cores = core_tactics.of_puzzle(row["tactics"])
+    tactic = rng.choice(cores) if cores else "general"
+    x = rng.random() * 100
+    size = FOOD_FIND_SIZES[-1][0]
+    for name, pct in FOOD_FIND_SIZES:
+        if x < pct:
+            size = name
+            break
+        x -= pct
+    food = grant_food(conn, user_id, None, tactic, size)
+    food["found"] = True
+    return food
+
+
 class PartnerError(Exception):
     pass
 
@@ -230,12 +265,19 @@ def bag(conn, user_id):
         (user_id,))]
 
 
-def feed(conn, user_id, food_id):
-    """The active partner eats one food. Returns what changed, or raises PartnerError. Caller commits."""
-    row = conn.execute("SELECT pokemon_id FROM partner_active WHERE user_id = ?", (user_id,)).fetchone()
-    if not row or not _owned(conn, user_id, row[0]):
-        raise PartnerError("Pick a partner first.")
-    pid = row[0]
+def feed(conn, user_id, food_id, pokemon_id=None):
+    """A team member eats one food (the Fischer partner unless pokemon_id names another teammate).
+    Returns what changed, or raises PartnerError. Caller commits. Only that Pokémon gains."""
+    if pokemon_id is None:
+        row = conn.execute("SELECT pokemon_id FROM partner_active WHERE user_id = ?", (user_id,)).fetchone()
+        if not row or not _owned(conn, user_id, row[0]):
+            raise PartnerError("Pick a partner first.")
+        pid = row[0]
+    else:
+        import team
+        if isinstance(pokemon_id, bool) or not isinstance(pokemon_id, int) or pokemon_id not in team.slot_ids(conn, user_id).values():
+            raise PartnerError("Only a teammate can eat. Put that Pokémon on your team first.")
+        pid = pokemon_id
     food = conn.execute("SELECT id, tactic, points FROM partner_food "
                         "WHERE id = ? AND user_id = ? AND eaten_at IS NULL", (food_id, user_id)).fetchone() \
         if isinstance(food_id, int) and not isinstance(food_id, bool) else None

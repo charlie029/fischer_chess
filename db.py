@@ -181,6 +181,48 @@ def init_db():
         FOREIGN KEY (user_id) REFERENCES users(id)
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reviews_user ON opponent_reviews(user_id)")
+    # v2.0 Daily Treasure and team battles (see team.py, treasure.py, combos.py).
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS team_slots (          -- Chess.com and ChessTempo partners; the Fischer slot is partner_active
+            user_id INTEGER NOT NULL, slot TEXT NOT NULL, pokemon_id INTEGER NOT NULL,
+            PRIMARY KEY (user_id, slot)
+        );
+        CREATE TABLE IF NOT EXISTS treasure_player (user_id INTEGER PRIMARY KEY, location TEXT NOT NULL DEFAULT 'seattle');
+        CREATE TABLE IF NOT EXISTS treasure_config (user_id INTEGER PRIMARY KEY, cfg TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS treasure_days (       -- one row per training day, with the targets that day used
+            user_id INTEGER NOT NULL, day TEXT NOT NULL, cfg TEXT NOT NULL, location TEXT NOT NULL,
+            subs TEXT NOT NULL DEFAULT '[]',
+            PRIMARY KEY (user_id, day)
+        );
+        CREATE TABLE IF NOT EXISTS treasure_keys (       -- one key per platform per day, never removed
+            user_id INTEGER NOT NULL, day TEXT NOT NULL, platform TEXT NOT NULL,
+            earned_at TEXT NOT NULL, location TEXT NOT NULL, via TEXT NOT NULL DEFAULT 'auto',
+            PRIMARY KEY (user_id, day, platform)
+        );
+        CREATE TABLE IF NOT EXISTS treasure_claims (     -- what the player reports for Chess.com and ChessTempo
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, day TEXT NOT NULL, platform TEXT NOT NULL,
+            payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT, location TEXT NOT NULL,
+            created_at TEXT NOT NULL, resolved_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_treasure_claims_user ON treasure_claims(user_id, day);
+        CREATE TABLE IF NOT EXISTS treasure_chests (     -- one chest per player per training day
+            user_id INTEGER NOT NULL, day TEXT NOT NULL, location TEXT NOT NULL, unlocked_at TEXT NOT NULL,
+            opened_at TEXT, reward TEXT, team TEXT,
+            PRIMARY KEY (user_id, day)
+        );
+        CREATE TABLE IF NOT EXISTS treasure_items (      -- cosmetic keepsakes; never Pokémon
+            user_id INTEGER NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
+            earned_at TEXT NOT NULL, day TEXT NOT NULL, location TEXT NOT NULL,
+            PRIMARY KEY (user_id, key)
+        );
+        CREATE TABLE IF NOT EXISTS treasure_equipped (user_id INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL,
+            PRIMARY KEY (user_id, kind));
+        CREATE TABLE IF NOT EXISTS combodex (            -- team attacks the player has used
+            user_id INTEGER NOT NULL, combo_key TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
+            types TEXT NOT NULL, first_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, combo_key)
+        );
+    """)
 
     # Partner Pokémon (see partner.py). XP is kept per species so swapping partners never
     # loses growth. The log makes XP once-per-puzzle.
@@ -763,15 +805,19 @@ def update_puzzle_status(puzzle_id, status, attempt=None):
         from battle import on_attempt
         battle_state = on_attempt(conn, puzzle_id, attempt, bonus["deep_think"]) if attempt else None
         conn.commit()
-        result = {"new_badges": [], "caught": None, "egg": None, **bonus, "battle": battle_state}
+        result = {"new_badges": [], "caught": None, "egg": None, "food": None, **bonus, "battle": battle_state}
         if status in ("solved_first_try", "solved_retry"):
             row = conn.execute("SELECT user_id FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
             if row:
                 # Catch first so a new Pokédex milestone badge is awarded on this same solve.
+                fresh = not conn.execute("SELECT catch_rolled FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()[0]
                 result["caught"] = catch_for_puzzle(conn, row[0], puzzle_id,
                                                     status == "solved_first_try",
                                                     bonus=int(bonus["kotov"]),
                                                     deep_think=bonus["deep_think"])
+                if fresh:      # the food roll happens once per puzzle, with the catch roll
+                    from partner import find_food
+                    result["food"] = find_food(conn, row[0], puzzle_id, status == "solved_first_try")
                 result["egg"] = hatch_daily_egg(conn, row[0])
                 conn.commit()
                 result["new_badges"] = check_badges(conn, row[0])

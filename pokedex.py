@@ -49,9 +49,9 @@ COMMON = set(range(1, TOTAL + 1)) - LEGENDARY - RARE - UNCOMMON
 RARITY_POOLS = {"common": COMMON, "uncommon": UNCOMMON, "rare": RARE, "legendary": LEGENDARY}
 RARITY_ORDER = ["common", "uncommon", "rare", "legendary"]
 
-# Chance (%) that one puzzle solve catches a Pokémon of each rarity. The rest (39%) catches
-# nothing: it got away. Puzzle type doesn't matter.
-SOLVE_ODDS = {"common": 40, "uncommon": 15, "rare": 5, "legendary": 1}
+# Chance (%) that one puzzle solve catches a Pokémon of each rarity. The rest (69.5%) catches
+# nothing: it got away. Puzzle type doesn't matter. (v2.0 halved the old 40 / 15 / 5 / 1.)
+SOLVE_ODDS = {"common": 20, "uncommon": 7.5, "rare": 2.5, "legendary": 0.5}
 RETRY_FACTOR = 0.5              # solved after a wrong move: every chance is halved
 KOTOV_BOOST = ("rare", "legendary")   # listing candidates first doubles these two chances
 
