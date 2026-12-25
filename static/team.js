@@ -248,7 +248,7 @@ function teamNoteHit(b) {
 function teamWatchLast() {
   const p = teamWatchPending;
   if (!p) return;
-  if (p.combo) { teamWatch(p.combo, p.team); return; }
+  if (p.combo) { teamWatch(p.combo, p.team, {id: p.b.foe.id, name: p.b.foe.name, image: p.b.foe.image, damage: (p.b.last || {}).damage, kind: (p.b.last || {}).kind}); return; }
   if (!battleState || battleState.id !== p.bid || battleState.status !== 'active') return;
   const snap = JSON.parse(JSON.stringify(p.b));
   snap.me.cur_hp = battleState.me.cur_hp; snap.foe.cur_hp = battleState.foe.cur_hp;     // never roll the bars back
@@ -259,7 +259,7 @@ function teamWatchLast() {
 
 // A big, centred card with the teammates, their moves meeting and the combined effect. It is sized to the
 // screen (so it is easy to see on an iPad), has a Close button, and with reduced motion it is one still picture.
-function teamWatch(combo, mons) {
+function teamWatch(combo, mons, foe) {
   closeTeamWatch();
   const worn = (TEAM && TEAM.wearing && TEAM.wearing.trail) || null;
   const names = (combo.members && mons) ? combo.members.map(i => mons[i]) : null;
@@ -268,15 +268,18 @@ function teamWatch(combo, mons) {
   o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', `Team attack: ${combo.name}`);
   const cols = combo.types.map(t => TYPE_COLORS[t] || '#fff');
   const heroes = (names || combo.types.map(t => ({type: t, name: TYPE_EMOJI[t] || ''}))).map((m, i, all) => {
-    const x = (i - (all.length - 1) / 2) * 26;                 // percent from the middle
-    const fly = `--fx:${-x * 1.4}%;--c:${cols[i % cols.length]}`;
+    const x = foe ? 14 + i * 17 : 50 + (i - (all.length - 1) / 2) * 26;        // % across the stage
+    const col = cols[i % cols.length];
+    const fly = `--fx:${foe ? 0 : -(x - 50) * 1.4}%;--c:${col};--l0:${x}%`;
     const body = m.image ? `<img src="${teamEsc(btaSprite(m, true))}" onerror="this.onerror=null;this.src='${teamEsc(m.image)}'" alt="${teamEsc(m.name)}">`
                          : `<span class="tw-type" aria-hidden="true">${TYPE_EMOJI[m.type] || '✨'}</span>`;
-    return `<div class="tw-hero" style="left:calc(50% + ${x}%);animation-delay:${i * 0.12}s;${fly}">${body}<small>${teamEsc(m.name || '')}</small></div>
-            <div class="tw-orb" style="left:calc(50% + ${x}%);animation-delay:${0.5 + i * 0.12}s;${fly};background:${cols[i % cols.length]}"></div>`;
+    return `<div class="tw-hero" style="left:${x}%;animation-delay:${i * 0.12}s;${fly}">${body}<small>${teamEsc(m.name || '')}</small></div>
+            <div class="tw-orb" style="left:${x}%;animation-delay:${0.5 + i * 0.12}s;${fly};background:${col}"></div>`;
   }).join('');
+  const foeHtml = foe ? `<div class="tw-foe"><img src="${teamEsc(btaSprite(foe, false))}" onerror="this.onerror=null;this.src='${teamEsc(foe.image)}'" alt="${teamEsc(foe.name || 'The opponent')}"></div>
+      <div class="tw-dmg" aria-hidden="true">${foe.kind === 'crit' ? 'Critical! ' : ''}${foe.damage != null ? '-' + foe.damage : ''}</div>` : '';
   const parts = worn ? Array.from({length: 7}, (_, i) => `<div class="tw-part" style="left:${10 + i * 12}%;animation-delay:${0.6 + i * 0.1}s">${TRAIL_PARTS[worn.key.split(':')[1]] || '✨'}</div>`).join('') : '';
-  o.innerHTML = `<div class="tw-card"><div class="tw-stage" style="--a:${cols[0]};--b:${cols[1] || cols[0]}">${heroes}${parts}
+  o.innerHTML = `<div class="tw-card"><div class="tw-stage${foe ? ' foe' : ''}" style="--a:${cols[0]};--b:${cols[1] || cols[0]}">${foeHtml}${heroes}${parts}
       <div class="tw-bloom">${bloomSvg(combo)}</div>
       <div class="tw-name" role="status">${combo.types.map(t => TYPE_EMOJI[t]).join(' ')} <b>${teamEsc(combo.name)}</b>${combo.new ? ' <span class="tm-new">New!</span>' : ''}</div></div>
     <div class="tw-btns"><button id="tw-replay">↻ Replay</button><button id="tw-close" class="tw-primary">Close</button></div></div>`;
@@ -316,6 +319,6 @@ async function openComboDex() {
   m.querySelector('#dx-close').onclick = closeComboDex;
   m.querySelectorAll('[data-replay]').forEach(b => b.onclick = () => {
     const c = window.__dexAll.find(x => x.key === b.dataset.replay);
-    teamWatch(Object.assign({}, c, {new: false}), null);
+    teamWatch(Object.assign({}, c, {new: false}), null, null);
   });
 }

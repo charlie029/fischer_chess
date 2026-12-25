@@ -1069,6 +1069,7 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, save 
   const box = await page.locator('#tm-watch .tw-stage').boundingBox();
   check(box.width >= Math.min(560, page.viewportSize().width * 0.9) - 4, `the attack card should be big: ${box.width}px`);
   check((await page.locator('#tm-watch .tw-name').innerText()).includes(after.name), 'the card should name the attack');
+  check(await page.locator('#tm-watch .tw-foe img').count() === 1 && /-\d+/.test(await page.locator('#tm-watch .tw-dmg').innerText()), 'the opponent should be on the card and take the damage');
   shots.push(await shot(page, 'team-battle-combo'));
   await page.click('#tw-close');
   check(await page.locator('#tm-watch').count() === 0, 'Close should dismiss the card');

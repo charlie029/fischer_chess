@@ -90,3 +90,17 @@ body.tm-aura #bt-arena img { filter: drop-shadow(0 0 8px var(--tm-aura)); }
 .tm-hint-line { background: #2a1d4a; border: 1px dashed #c9a7ff; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: .92em; color: #e8defa; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* with an opponent on the card: teammates on the left, their moves fly to it, it takes the hit */
+.tw-stage.foe .tw-hero { bottom: 14%; width: 20%; }
+.tw-stage.foe .tw-orb { top: 56%; width: 7%; animation-name: tw-orb-foe; }
+.tw-stage.foe .tw-bloom { left: 78%; top: 42%; width: 46%; }
+.tw-foe { position: absolute; left: 78%; bottom: 18%; width: 26%; transform: translateX(-50%); animation: tw-hit 1.8s 1.1s both; }
+.tw-foe img { width: 100%; image-rendering: pixelated; display: block; }
+.tw-dmg { position: absolute; left: 78%; top: 24%; transform: translateX(-50%); color: #fff; font-weight: 900; font-size: clamp(1.4em, 6vw, 2.4em); text-shadow: 0 2px 0 #b8202f, 0 0 12px #000; white-space: nowrap; animation: tw-dmg 1.4s 1.25s ease-out both; }
+@keyframes tw-orb-foe { 0% { opacity: 0; left: var(--l0); top: 56%; } 15% { opacity: 1; } 100% { opacity: 1; left: 76%; top: 50%; } }
+@keyframes tw-hit { 0% { filter: none; } 12% { filter: brightness(3); transform: translateX(-50%) translateX(8px); } 24% { filter: none; transform: translateX(-50%) translateX(-8px); } 36% { filter: brightness(2.2); transform: translateX(-50%); } 50%, 100% { filter: none; transform: translateX(-50%); } }
+@keyframes tw-dmg { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.6); } 25% { opacity: 1; transform: translate(-50%, 0) scale(1.2); } 100% { opacity: 1; transform: translate(-50%, -14px) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tw-foe, .tw-dmg { animation: none !important; } .tw-stage.foe .tw-orb { display: none; } }
+
+.tw-stage.foe .tw-name { bottom: auto; top: 4%; }
