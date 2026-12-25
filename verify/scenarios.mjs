@@ -979,6 +979,8 @@ const RESET_V2 = PY_HEAD + `
 c.execute("UPDATE battles SET status = 'fled' WHERE user_id = ? AND status = 'active'", (uid,))
 for t in ("team_slots", "treasure_keys", "treasure_claims", "treasure_chests", "treasure_items", "treasure_equipped", "treasure_days", "treasure_config", "treasure_player", "combodex"):
     c.execute("DELETE FROM %s WHERE user_id = ?" % t, (uid,))
+# Puzzles solved earlier in this run must not count toward today's Fischer Chess key.
+c.execute("UPDATE puzzle_attempts SET created_at = datetime(created_at, '-3 days') WHERE user_id = ?", (uid,))
 c.commit()
 `;
 const apiGet = (page, p) => page.evaluate(async u => (await fetch(u)).json(), p);
