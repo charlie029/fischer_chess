@@ -53,11 +53,11 @@ function renderTeamStrip() {
       <button class="tm-choose" data-slot="${s.slot}">Choose a teammate</button><div class="tm-key ${st}">${KEY_TEXT[st]}</div></div>`;
     const pct = p.max_level ? 100 : Math.round(p.xp_in_level / p.xp_to_next * 100);
     return `<div class="tm-card"><div class="tm-lab"><span aria-hidden="true">${s.icon}</span> ${teamEsc(s.label)}</div>
-      <div class="tm-row"><img class="tm-spr" src="${teamEsc(p.image)}" alt="${teamEsc(p.name)}"><div class="tm-info">
+      <div class="tm-row"><img class="tm-spr" data-pid="${p.pokemon_id}" src="${teamEsc(p.image)}" alt="${teamEsc(p.name)}"><div class="tm-info">
         <b style="color:${RARITY_COLORS[p.rarity]}">${teamEsc(p.name)}</b> <small>Lv ${p.level}</small>
         <div class="tm-xp" role="meter" aria-label="Points to next level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div style="width:${pct}%"></div></div>
         <div class="tm-key ${st}">${KEY_TEXT[st]}</div>
-        ${st === 'confirmed' && TEAM.food.length ? `<button class="tm-feed" data-slot="${s.slot}">Feed this partner</button>` : ''}
+        ${TEAM.food.length ? `<button class="tm-feed" data-slot="${s.slot}">🍎 Feed this partner</button>` : ''}
       </div></div></div>`;
   }).join('') + '</div>' + `<div class="tm-actions"><button id="tm-manage">Manage team</button>
       <a id="tm-tour" href="/tour/${encodeURIComponent(activeProfile)}" target="fischer-tour">🔑 World Tour · ${TEAM.keys.count}/3 keys</a>

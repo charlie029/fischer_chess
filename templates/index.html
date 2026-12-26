@@ -323,6 +323,14 @@
   .pt-food-btn span { font-size:11px; margin-left:3px; color:#ffd700; }
   .pt-food-btn:hover, .pt-food-btn:focus-visible { border-color:#ffd700; background:#241a3a; }
   .pt-food-btn.fresh { animation:food-pulse 1.1s ease-in-out 4; }
+  .pt-food-btn.on { border-color:#ffd700; background:#241a3a; box-shadow:0 0 0 2px #ffd70055; }
+  .pt-who { flex-basis:100%; display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:center; padding:6px; border-radius:10px; background:#241a3a; border:1px solid #4a3a6a; }
+  .pt-who-q { flex-basis:100%; text-align:center; font-size:.85em; color:#ffd700; }
+  .pt-who-btn { display:flex; flex-direction:column; align-items:center; min-width:72px; padding:4px 8px; border-radius:10px; border:2px solid #4a3a6a; background:#1a1a2e; color:#e0e0e0; cursor:pointer; }
+  .pt-who-btn img { width:44px; height:44px; image-rendering:pixelated; }
+  .pt-who-btn b { font-size:.8em; } .pt-who-btn small { font-size:.7em; color:#aaa; }
+  .pt-who-btn:hover, .pt-who-btn:focus-visible { border-color:#ffd700; }
+  .pt-who-x { align-self:flex-start; background:none; border:none; color:#aaa; font-size:16px; cursor:pointer; }
   @keyframes food-pulse { 0%,100% { transform:scale(1); box-shadow:0 0 0 rgba(255,215,0,0); } 50% { transform:scale(1.2); box-shadow:0 0 14px rgba(255,215,0,.8); } }
   .drop-stage { position:relative; width:220px; height:150px; margin:0 auto 6px; }
   .drop-stage .foe { position:absolute; left:50%; bottom:10px; width:96px; height:96px; margin-left:-48px; image-rendering:pixelated; animation:foe-faint 1.4s ease-in forwards; }
@@ -1545,13 +1553,36 @@ function renderFoodBag() {
   }
   if (!partnerFood.length) { bagEl.style.display = 'none'; bagEl.innerHTML = ''; return; }
   bagEl.style.display = 'flex';
+  const mates = feedMates();
+  const food = foodPick != null ? partnerFood.find(f => f.id === foodPick) : null;
+  if (!food || mates.length < 2) foodPick = null;
   bagEl.innerHTML = `<span style="color:#888;font-size:.85em">🎒 Food bag, tap to feed:</span>` + partnerFood.map(f => `
-    <button type="button" class="pt-food-btn${newFoodIds.has(f.id) ? ' fresh' : ''}" data-food="${f.id}"
-      title="${bEsc(f.label)} food (+${f.points} ${bEsc(f.label)} points)"
-      aria-label="Feed ${bEsc(f.label)} food, ${f.points} points">${f.emoji}<span>+${f.points}</span></button>`).join('');
-  bagEl.querySelectorAll('.pt-food-btn').forEach(b => { b.onclick = () => feedFood(Number(b.dataset.food), b); });
+    <button type="button" class="pt-food-btn${newFoodIds.has(f.id) ? ' fresh' : ''}${foodPick === f.id ? ' on' : ''}" data-food="${f.id}"
+      title="${bEsc(f.label)} food (+${f.points} ${bEsc(f.label)} points)" aria-pressed="${foodPick === f.id}"
+      aria-label="Feed ${bEsc(f.label)} food, ${f.points} points">${f.emoji}<span>+${f.points}</span></button>`).join('')
+    + (foodPick != null ? `<div class="pt-who" role="group" aria-label="Who eats it?">
+      <span class="pt-who-q">Who eats the ${food.emoji} +${food.points}?</span>
+      ${mates.map(m => `<button type="button" class="pt-who-btn" data-to="${m.pokemon_id}" aria-label="Feed ${bEsc(m.name)} (${bEsc(m.slot_label)})">
+        <img src="${bEsc(m.image)}" alt=""><b>${bEsc(m.name)}</b><small>${m.slot_icon} Lv ${m.level}</small></button>`).join('')}
+      <button type="button" class="pt-who-x" aria-label="Cancel">✕</button></div>` : '');
+  bagEl.querySelectorAll('.pt-food-btn').forEach(b => { b.onclick = () => {
+    const id = Number(b.dataset.food);
+    if (feedMates().length < 2) { feedFood(id, b); return; }
+    foodPick = foodPick === id ? null : id;
+    renderFoodBag();
+  }; });
+  bagEl.querySelectorAll('.pt-who-btn').forEach(b => { b.onclick = () => {
+    const id = foodPick, from = bagEl.querySelector(`.pt-food-btn[data-food="${id}"]`);
+    foodPick = null;
+    feedFood(id, from, Number(b.dataset.to), b);
+  }; });
+  const x = bagEl.querySelector('.pt-who-x');
+  if (x) x.onclick = () => { foodPick = null; renderFoodBag(); };
 }
 const newFoodIds = new Set();
+let foodPick = null;
+// Teammates who can eat from the bag (team.js keeps TEAM; before it loads, only the partner).
+function feedMates() { return (typeof TEAM !== 'undefined' && TEAM && TEAM.members) || []; }
 
 // The partner lives on a little stage: it breathes, wanders, hops, naps, and reacts when
 // petted or when a puzzle is solved. Purely cosmetic; it never touches puzzle state.
@@ -1709,24 +1740,52 @@ const Pet = (() => {
 })();
 
 // The partner eats a food from the bag: the food flies to it, it chomps, and the slice grows.
-async function feedFood(foodId, btn) {
+// pokemonId picks another teammate (see renderFoodBag); left out, the partner eats.
+async function feedFood(foodId, btn, pokemonId, toEl) {
   if (!activeProfile || feeding) return;
+  const mate = pokemonId != null && (!partnerState || pokemonId !== partnerState.pokemon_id);
   feeding = true;
   try {
-    const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/partner/feed`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({food_id: foodId})});
+    const res = await fetch(`/api/db/users/${encodeURIComponent(activeProfile)}/${mate ? 'team' : 'partner'}/feed`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(mate ? {food_id: foodId, pokemon_id: pokemonId} : {food_id: foodId})});
     const r = await res.json();
     if (!res.ok) { chatMsg(bEsc(r.error || 'Could not feed.'), 'err'); await loadPartner(); return; }
+    if (mate) { await flyFoodTo(btn, toEl, r.emoji, pokemonId); afterMateFeed(r); return; }
     await flyFoodToPartner(btn, r.emoji);
     afterFeed(r);
+    if (typeof teamRefresh === 'function') teamRefresh();
   } catch (e) {
     chatMsg('Could not reach the server to feed your partner.', 'err');
   } finally { feeding = false; }
 }
 let feeding = false;
 
-function flyFoodToPartner(fromEl, emoji) {
-  const img = document.getElementById('partner-img');
+// A teammate other than the partner ate: fly the food to its card on the team strip.
+function flyFoodTo(fromEl, fallbackEl, emoji, pid) {
+  const cards = [...document.querySelectorAll('#team-strip .tm-card img.tm-spr')];
+  return flyFoodToPartner(fromEl, emoji, cards.find(i => i.dataset.pid === String(pid)) || fallbackEl);
+}
+function afterMateFeed(r) {
+  const p = r.partner;
+  partnerFood = partnerFood.filter(f => f.id !== r.food_id);
+  const i = partnerCandidates.findIndex(c => c.pokemon_id === p.pokemon_id);
+  if (i >= 0) partnerCandidates[i] = p;
+  if (r.team && typeof TEAM !== 'undefined') { TEAM = r.team; renderTeamStrip(); }
+  renderFoodBag();
+  chatMsg(`${r.emoji} ${bEsc(p.name)} ate the ${bEsc(r.label.toLowerCase())} food: +${r.gain} ${bEsc(r.label)} points.`, 'ok');
+  if (r.evolved) {
+    const color = RARITY_COLORS[p.rarity] || '#8e5cd9';
+    queuePopup(`<div class="anim-stage ${p.rarity}"><img class="pt-evolve" src="${p.image}" alt="${bEsc(p.name)}" style="width:120px;height:120px;image-rendering:pixelated"></div>
+      <div><strong style="color:${color};font-size:1.25em;">✨ ${bEsc(r.from_name)} evolved into ${bEsc(p.name)}!</strong></div>`, color, 5500);
+  } else if (r.leveled_up) {
+    queuePopup(`<img src="${p.image}" alt="${bEsc(p.name)}" class="pt-happy" style="width:96px;height:96px;image-rendering:pixelated">
+      <div><strong style="color:#8e5cd9;font-size:1.2em;">⬆ ${bEsc(p.name)} grew to Lv ${p.level}!</strong></div>`, '#8e5cd9', 3500);
+  }
+}
+
+function flyFoodToPartner(fromEl, emoji, target) {
+  const img = target || document.getElementById('partner-img');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!fromEl || !img || reduced) return Promise.resolve();
   const a = fromEl.getBoundingClientRect(), b = img.getBoundingClientRect();

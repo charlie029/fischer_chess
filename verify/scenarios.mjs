@@ -1078,6 +1078,48 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, Team 
   return { detail: `lead + 2 teammates, one HP bar, Team Power filled, then ${after.name} fired in the arena; one ComboDex entry`, shots };
 });
 
+scenario('team-feed', 'Food bag: tapping a food asks which of the three teammates eats it, and only that one gains', async page => {
+  py(RESET_V2 + `
+c.execute("DELETE FROM partner_food WHERE user_id = ? AND eaten_at IS NULL", (uid,))
+for t in ("fork", "pin"):
+    c.execute("INSERT INTO partner_food (user_id, tactic, points, day) VALUES (?, ?, 5, date('now'))", (uid, t))
+c.commit()
+`);
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.waitForSelector('#team-strip .tm-card', { timeout: 15000 });
+  const base = `/api/db/users/${encodeURIComponent(env.VERIFY_BATTLE_USER)}`;
+  for (const slot of ['chesscom', 'chesstempo']) {
+    const t = await apiGet(page, base + '/team');
+    const id = t.candidates.find(c => !c.slot).pokemon_id;
+    check((await apiSend(page, 'PUT', `${base}/team/${slot}`, { pokemon_id: id })).ok, `fill ${slot}`);
+  }
+  await page.evaluate(() => loadPartner());
+  await page.waitForFunction(() => TEAM && TEAM.members.length === 3 && document.querySelectorAll('.pt-food-btn').length === 2, null, { timeout: 8000 })
+    .catch(() => { throw new Fail('three teammates and two foods should be on the page'); });
+  check(await page.locator('#team-strip .tm-feed').count() === 3, 'every teammate card offers Feed while there is food');
+  await page.locator('.pt-food-btn').first().click();
+  await page.waitForSelector('.pt-who .pt-who-btn', { timeout: 3000 }).catch(() => { throw new Fail('tapping a food should ask who eats it'); });
+  check(await page.locator('.pt-who-btn').count() === 3, 'all three teammates can be picked');
+  const shots = [await shot(page, 'feed-who')];
+  const before = await page.evaluate(() => TEAM.members.map(m => [m.pokemon_id, m.xp]));
+  const target = before[1][0];
+  await page.click(`.pt-who-btn[data-to="${target}"]`);
+  await page.waitForFunction(() => document.querySelectorAll('.pt-food-btn').length === 1, null, { timeout: 5000 })
+    .catch(() => { throw new Fail('the eaten food should leave the bag'); });
+  await page.waitForFunction(t => TEAM.members.find(m => m.pokemon_id === t).xp > 0, target, { timeout: 5000 }).catch(() => {});
+  const after = await page.evaluate(() => TEAM.members.map(m => [m.pokemon_id, m.xp]));
+  check(after[1][1] === before[1][1] + 5, `the chosen teammate gains 5: ${JSON.stringify([before, after])}`);
+  check(after[0][1] === before[0][1] && after[2][1] === before[2][1], `nobody else gains: ${JSON.stringify([before, after])}`);
+  check(await page.locator('.pt-who').count() === 0, 'the picker closes after feeding');
+  shots.push(await shot(page, 'feed-done'));
+  // The ✕ closes the picker without feeding.
+  await page.locator('.pt-food-btn').first().click();
+  await page.click('.pt-who-x');
+  check(await page.locator('.pt-who').count() === 0 && await page.locator('.pt-food-btn').count() === 1, 'cancel keeps the food');
+  return { detail: 'picker lists all 3 teammates; the Chess.com teammate ate and gained +5, the others did not', shots };
+});
+
 scenario('treasure-day', 'Daily treasure: map pins, a Chess.com report waits for the parent PIN, approval earns the key, three keys open one chest with a cosmetic (no Pokémon)', async page => {
   py(RESET_V2);
   const user = env.VERIFY_BATTLE_USER;
