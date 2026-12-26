@@ -1078,6 +1078,42 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, Team 
   return { detail: `lead + 2 teammates, one HP bar, Team Power filled, then ${after.name} fired in the arena; one ComboDex entry`, shots };
 });
 
+scenario('team-feed', 'Team cards: all three show Feed this partner while there is food; the one tapped eats and only it gains', async page => {
+  py(RESET_V2 + `
+c.execute("DELETE FROM partner_food WHERE user_id = ? AND eaten_at IS NULL", (uid,))
+for t in ("fork", "pin"):
+    c.execute("INSERT INTO partner_food (user_id, tactic, points, day) VALUES (?, ?, 5, date('now'))", (uid, t))
+c.commit()
+`);
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await page.waitForSelector('#team-strip .tm-card', { timeout: 15000 });
+  const base = `/api/db/users/${encodeURIComponent(env.VERIFY_BATTLE_USER)}`;
+  for (const slot of ['chesscom', 'chesstempo']) {
+    const t = await apiGet(page, base + '/team');
+    const id = t.candidates.find(c => !c.slot).pokemon_id;
+    check((await apiSend(page, 'PUT', `${base}/team/${slot}`, { pokemon_id: id })).ok, `fill ${slot}`);
+  }
+  await page.evaluate(() => teamRefresh());
+  await page.waitForFunction(() => TEAM && TEAM.members.length === 3 && document.querySelectorAll('#team-strip .tm-feed').length === 3, null, { timeout: 8000 })
+    .catch(() => { throw new Fail('all three teammate cards should offer Feed this partner while there is food (no key needed)'); });
+  const shots = [await shot(page, 'feed-cards')];
+  const before = await page.evaluate(() => TEAM.members.map(m => [m.pokemon_id, m.xp]));
+  await page.click('#team-strip .tm-feed[data-slot="chesscom"]');
+  await page.waitForSelector('#team-modal .tm-food', { timeout: 5000 });
+  await page.locator('#team-modal .tm-food').first().click();
+  await page.waitForSelector('#tm-confirm-feed', { timeout: 3000 }).catch(() => { throw new Fail('the Chess.com teammate should already be chosen'); });
+  const name = await page.evaluate(() => TEAM.members[1].name);
+  check((await page.locator('#tm-confirm-feed').innerText()).includes(name), 'the confirm button names the tapped teammate');
+  shots.push(await shot(page, 'feed-confirm'));
+  await page.click('#tm-confirm-feed');
+  await page.waitForFunction(() => TEAM.food.length === 1, null, { timeout: 5000 }).catch(() => { throw new Fail('one food should be eaten'); });
+  const after = await page.evaluate(() => TEAM.members.map(m => [m.pokemon_id, m.xp]));
+  check(after[1][1] === before[1][1] + 5, `the chosen teammate gains 5: ${JSON.stringify([before, after])}`);
+  check(after[0][1] === before[0][1] && after[2][1] === before[2][1], `nobody else gains: ${JSON.stringify([before, after])}`);
+  return { detail: 'Feed on all 3 cards; the Chess.com teammate ate and gained +5, the others did not', shots };
+});
+
 scenario('treasure-day', 'Daily treasure: map pins, a Chess.com report waits for the parent PIN, approval earns the key, three keys open one chest with a cosmetic (no Pokémon)', async page => {
   py(RESET_V2);
   const user = env.VERIFY_BATTLE_USER;
