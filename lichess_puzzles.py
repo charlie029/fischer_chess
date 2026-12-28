@@ -23,7 +23,7 @@ import chess
 import puzzle_filters
 
 START_RATING = 1000
-MIN_RATING, MAX_RATING = 500, 2100   # target clamp; the installed puzzles go up to ~2200
+MIN_RATING, MAX_RATING = 500, 2700   # target clamp; the installed puzzles go up to ~2800
 MAX_MOVES = 8           # setup move + at most 4 solver moves and 3 replies
 BAND = 150              # first search window around the battle level, doubled up to 3 times
 

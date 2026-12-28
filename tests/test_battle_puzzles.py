@@ -83,6 +83,17 @@ class SelectTest(unittest.TestCase):
         picked = imp.select(rows, 800, 900, 5)
         self.assertEqual(len(picked), 5)
 
+    def test_theme_pass_with_fewer_plays(self):
+        eq = dict(row(MATE1), PuzzleId="eq", Themes="equality defensiveMove", NbPlays="60")
+        other = dict(row(MATE1), PuzzleId="o", NbPlays="60")
+        rare = dict(row(MATE1), PuzzleId="r", Themes="equality", NbPlays="20")
+        self.assertEqual(imp.select([eq, other, rare], 600, 1000, 10), [])          # 500 plays by default
+        picked = imp.select([eq, other, rare], 600, 1000, 10, min_plays=50, theme="equality")
+        self.assertEqual([p[0] for p in picked], ["eq"])     # other lacks the theme, rare has too few plays
+
+    def test_battle_level_reaches_high_rated_puzzles(self):
+        self.assertGreaterEqual(lp.MAX_RATING, 2600)
+
 
 class BattlePuzzleTest(unittest.TestCase):
     def setUp(self):
