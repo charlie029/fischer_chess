@@ -69,7 +69,7 @@ A puzzle has `id`, `fen`, `solution_uci`, `acceptable_uci[]` and `status`. A bat
 | Hint, Candidates (Kotov) | `#hint-btn`, `#cand-btn` | Kotov is scored server-side in `db._insert_attempt()` |
 | Skip, bookmark | `#archive-btn`, `#bookmark-btn` | `setPuzzleStatus()` |
 | Engine | `#engine-btn` (Stockfish in the browser, unlocked after a solve) | `startAnalysis()` |
-| Stats, Trends | `#stats-btn`, `#trends-btn` (modals) | `/api/db/users/<u>/stats`, `/trends` |
+| Stats, Trends | removed from the toolbar in v2.1.1 (modal code kept, unreachable) | `/api/db/users/<u>/stats`, `/trends` |
 | Import | `#import-chesscom-btn` (modal `#chesscom-modal`), `#import-local-btn` | Import also generates puzzles |
 | Header | `#streak-display`, `#egg-widget`, `#partner-card` | Daily egg: `pokedex.hatch_daily_egg()` |
 
