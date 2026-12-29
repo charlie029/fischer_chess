@@ -489,8 +489,6 @@
     <button id="archive-btn" style="background:#2a1a1a;border-color:#e94560">Skip</button>
     <button id="bookmark-btn" class="puzzles-only" style="background:#0f3460" title="Save to Worth a 2nd Look">★</button>
     <button id="engine-btn">Engine</button>
-    <button id="stats-btn" class="puzzles-only" style="background:#0f3460">Stats</button>
-    <button id="trends-btn" class="puzzles-only" style="background:#0f3460">Trends</button>
     <button id="import-chesscom-btn" class="puzzles-only" style="background:#0f3460">Import from Chess.com</button>
     <button id="import-local-btn" class="puzzles-only" style="background:#0f3460">Import Local PGN</button>
   </div>
@@ -3313,7 +3311,7 @@ const _origLoadPuzzle = loadPuzzle;
 loadPuzzle = function() { _origLoadPuzzle(); if (engineOn) startAnalysis(); };
 
 // --- Stats Panel ---
-document.getElementById('stats-btn').addEventListener('click', () => {
+document.getElementById('stats-btn')?.addEventListener('click', () => {
   const file = document.getElementById('pgn-select').value;
   if (!file) { showFeedback('Select a PGN file first', 'wrong'); return; }
   document.getElementById('stats-overlay').classList.add('open');
@@ -3485,7 +3483,7 @@ loadUsers();
 // --- Trends Chart ---
 let trendsChart = null;
 
-document.getElementById('trends-btn').addEventListener('click', () => {
+document.getElementById('trends-btn')?.addEventListener('click', () => {
   document.getElementById('trends-overlay').classList.add('open');
 });
 
