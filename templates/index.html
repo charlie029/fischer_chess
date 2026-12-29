@@ -30,8 +30,7 @@
   #cand-list { margin: 0; padding-left: 22px; }
   #cand-list li { padding: 3px 0; }
   #cand-list .cand-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  #opp-card .opp-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-  #opp-card button.primary { background: #4ecca3; color: #111; }
+  #opp-card button.primary { background: #4ecca3; color: #111; border-color: #4ecca3; }
   #cand-list .cand-san { font-weight: bold; min-width: 56px; }
   #cand-list button { padding: 2px 8px; font-size: 12px; }
   #cand-list .cand-x { background: none; border: 1px solid #555; color: #aaa; }
@@ -55,16 +54,20 @@
   .chat-messages .msg.sys { color: #888; }
   .chat-messages .msg.ok { color: #4ecca3; }
   .chat-messages .msg.err { color: #e94560; }
-  #threat-card { padding: 10px 14px; border-bottom: 1px solid #333; }
-  #threat-card .th-side { display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:6px; background:#2a2f45; margin-bottom:8px; }
-  #threat-card .th-side.w { color:#ffd166; } #threat-card .th-side.b { color:#4ecca3; }
-  #threat-card .th-q { font-size:1.25em; font-weight:800; margin:0 0 6px; color:#fff; }
-  #threat-card .th-c { font-size:.9em; color:#aab; margin:2px 0; }
-  #threat-card .th-none { width:100%; margin-top:10px; padding:9px; border-radius:8px; border:1px solid #4a5578; background:#2a3352; color:#fff; font-weight:700; font-size:14px; cursor:pointer; }
-  #threat-card .th-none:hover, #threat-card .th-none:focus-visible { border-color:#ffd166; }
-  #threat-card .th-note { margin-top:8px; color:#ffd166; font-size:.9em; min-height:1em; }
-  #threat-card .th-res { padding:8px 10px; border-radius:8px; font-weight:700; }
-  #threat-card .th-res.ok { background:#16382f; color:#4ecca3; } #threat-card .th-res.no { background:#3a1a24; color:#ff7a90; }
+  .th-box { padding: 10px 14px; border-bottom: 1px solid #333; }
+  .th-box .th-or { font-size:.85em; color:#889; text-align:center; margin:8px 0 2px; }
+  .th-box .th-res.nt { background:#2a2f45; color:#ccd; }
+  .th-box .th-btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .th-box .th-btns button { padding:8px 12px; border-radius:8px; border:1px solid #4a5578; background:#2a3352; color:#fff; font-weight:700; cursor:pointer; }
+  .th-box .th-side { display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:6px; background:#2a2f45; margin-bottom:8px; }
+  .th-box .th-side.w { color:#ffd166; } .th-box .th-side.b { color:#4ecca3; }
+  .th-box .th-q { font-size:1.25em; font-weight:800; margin:0 0 6px; color:#fff; }
+  .th-box .th-c { font-size:.9em; color:#aab; margin:2px 0; }
+  .th-box .th-none { width:100%; margin-top:10px; padding:9px; border-radius:8px; border:1px solid #4a5578; background:#2a3352; color:#fff; font-weight:700; font-size:14px; cursor:pointer; }
+  .th-box .th-none:hover, .th-box .th-none:focus-visible { border-color:#ffd166; }
+  .th-box .th-note { margin-top:8px; color:#ffd166; font-size:.9em; min-height:1em; }
+  .th-box .th-res { padding:8px 10px; border-radius:8px; font-weight:700; }
+  .th-box .th-res.ok { background:#16382f; color:#4ecca3; } .th-box .th-res.no { background:#3a1a24; color:#ff7a90; }
   #board .last-move { box-shadow: inset 0 0 0 999px rgba(246, 224, 94, .45); }
   #board .threat-flash { box-shadow: inset 0 0 0 999px rgba(233, 69, 96, .6) !important; }
   .chat-input-row { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid #333; }
@@ -545,7 +548,8 @@
     </div>
     <div class="chat-panel" id="chat-panel" style="display:none">
       <h3>Move Input</h3>
-      <div id="threat-card" style="display:none" role="status" aria-live="polite"></div>
+      <div id="threat-card" class="th-box" style="display:none" role="status" aria-live="polite"></div>
+      <div id="opp-card" class="th-box" style="display:none" role="status" aria-live="polite"></div>
       <div class="chat-messages" id="chat-messages"></div>
       <div class="chat-input-row">
         <input id="chat-input" type="text" placeholder="e.g. Nf3 or g1f3" autocomplete="off">
@@ -560,7 +564,6 @@
         </div>
         <div class="tm-label" style="text-align:center;font-size:.85em;color:#aaa;margin-top:4px;"></div>
       </div>
-      <div id="opp-card" class="card" style="display:none" role="status" aria-live="polite"></div>
       <div id="cand-panel" class="card" style="display:none">
         <h3>Candidate Moves</h3>
         <p id="cand-hint" style="color:#aaa;font-size:.85em;margin:0 0 8px;"></p>
@@ -1219,30 +1222,35 @@ function oppShow(step) { opp.step = step; oppRender(); }
 
 function oppRender() {
   const el = document.getElementById('opp-card');
-  if (!opp) { el.style.display = 'none'; el.innerHTML = ''; renderThinkMeter(); return; }
-  const hurt = opp.p.turn === 'white' ? 'White' : 'Black';
+  const inp = document.getElementById('chat-input');
+  if (!opp) { el.style.display = 'none'; el.innerHTML = ''; inp.placeholder = 'e.g. Nf3 or g1f3'; renderThinkMeter(); return; }
+  const me = opp.p.turn === 'white' ? 'White' : 'Black', them = me === 'White' ? 'Black' : 'White';
   const back = opp.source === 'candidate' ? 'Back to the list' : 'Back to my puzzle';
   const later = opp.source === 'wrong_move' ? '<button data-opp="later">Later</button>' : '';
-  let title, body = '', btns;
+  const playing = opp.step !== 'offer';
+  let head = '', body = '', btns = '';
   switch (opp.step) {
     case 'offer':
-      title = 'Let\'s test your move.'; body = 'See what happens if you were the opponent.';
+      head = '<p class="th-q">Let\'s test your move.</p>'; body = 'See what happens if you were the opponent.';
       btns = '<button data-opp="test" class="primary">Test it</button><button data-opp="decline">Not now</button>'; break;
     case 'judge':
-      title = 'Checking your move…'; btns = ''; break;
+      head = '<p class="th-q">Checking your move…</p>'; break;
     case 'wrong':
-      title = 'Not that one. Try another move.'; btns = `<button data-opp="back">${back}</button>${later}`; break;
+      head = '<div class="th-res no">✗ Not that one. Try another move.</div>'; body = `Find a move that hurts ${me}.`;
+      btns = `<button data-opp="back">${back}</button>${later}`; break;
     case 'correct':
-      title = 'Yes! That\'s what your opponent could do.';
+      head = '<div class="th-res ok">✓ Yes! That\'s what your opponent could do.</div>';
       btns = opp.source === 'candidate' ? '<button data-opp="done" class="primary">Back to the list</button>'
                                         : '<button data-opp="done" class="primary">Try my puzzle again</button>'; break;
     default:
-      title = `Now you're the opponent. Find a move that hurts ${hurt}.`; btns = `<button data-opp="back">${back}</button>${later}`;
+      head = '<p class="th-q">Now you\'re the opponent.</p>'; body = `Find a move that hurts ${me}.`;
+      btns = `<button data-opp="back">${back}</button>${later}`;
   }
-  el.innerHTML = `${body ? '<p>' + body + '</p>' : ''}<div class="opp-btns">${btns}</div>`;
+  const side = playing ? `<span class="th-side ${them[0].toLowerCase()}">○ Move ${them}</span>` : `<span class="th-side ${me[0].toLowerCase()}">● Move ${me}</span>`;
+  el.innerHTML = `${side}${head}${body ? '<p class="th-c">' + body + '</p>' : ''}${btns ? '<div class="th-btns">' + btns + '</div>' : ''}`;
   el.style.display = '';
+  inp.placeholder = playing ? `Your move as ${them}` : 'e.g. Nf3 or g1f3';
   renderThinkMeter();
-  showFeedback(title, opp.step === 'correct' ? 'correct' : opp.step === 'wrong' ? 'wrong' : 'info');
 }
 
 document.getElementById('opp-card').addEventListener('click', e => {
@@ -1341,7 +1349,7 @@ function threatCard(html) {
   el.innerHTML = html || '';
   el.style.display = html ? '' : 'none';
 }
-function threatNote(text) { const n = document.querySelector('#threat-card .th-note'); if (n) n.textContent = text; }
+function threatNote(text) { const n = document.querySelector('.th-box .th-note'); if (n) n.textContent = text; }
 
 // A new puzzle, player or sign-off: drop the question (it stays pending on the server).
 function threatReset() {
@@ -1369,10 +1377,10 @@ async function threatLoad(p) {
   threatLock(true);
   const who = sideName(threat.side);
   threatCard(`<span class="th-side ${threat.side}">○ Move ${who}</span>
-    <p class="th-q">What is ${who} threatening?</p>
-    ${st.last_san ? `<p class="th-c">${who} just played ${bEsc(st.last_san)}.</p>` : ''}
-    <p class="th-c">Imagine you skip your turn. Play ${who}'s next move.</p>
+    <p class="th-q">${st.last_san ? `${who} just played ${bEsc(st.last_san)}. ` : ''}What is ${who} threatening?</p>
     <button type="button" class="th-none" id="th-none">No immediate threat</button>
+    <p class="th-or">or</p>
+    <p class="th-c" style="text-align:center">Imagine you skip your turn: play ${who}'s next move on the board.</p>
     <div class="th-note" aria-live="polite"></div>`);
   document.getElementById('th-none').onclick = () => threatSubmit('none');
   document.getElementById('chat-input').placeholder = `Your move as ${who}`;
@@ -1413,6 +1421,13 @@ function threatFinish(t, res) {
   threatLock(false);
   document.getElementById('chat-input').placeholder = 'e.g. Nf3 or g1f3';
   let line = '', ok = false;
+  if (res && res.graded === false) {
+    threatCard('<div class="th-res nt">Now find your move.</div>');
+    setTimeout(paintLastMove, 0);
+    showFeedback('Find the best move for ' + t.p.turn, 'info');
+    startThinkTimer();
+    return;
+  }
   if (res) {
     ok = res.correct;
     line = ok ? (res.kind === 'quiet' ? '✓ No immediate threat' : '✓ Correct')
@@ -3016,7 +3031,20 @@ $(window).resize(() => { board.resize(); paintLastMove(); });
 
 function handleChatMove() {
   if (current && current.waiting) return;
-  if (opp) { document.getElementById('chat-input').value = ''; chatMsg('Use the board for this one.', 'sys'); return; }
+  if (opp) {
+    const inp = document.getElementById('chat-input'), text = inp.value.trim();
+    inp.value = '';
+    if (!text) return;
+    if (opp.step !== 'play' && opp.step !== 'wrong') { chatMsg('Use the buttons above.', 'sys'); return; }
+    let mv = null;
+    try { mv = game.move(text); } catch (e) { mv = null; }
+    if (!mv && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(text)) mv = game.move({ from: text.slice(0, 2), to: text.slice(2, 4), promotion: text[4] || 'q' });
+    if (!mv) { chatMsg('Invalid move. Try again.', 'err'); return; }
+    board.position(game.fen());
+    oppShow('judge');
+    oppJudge(mv, ++oppSeq);
+    return;
+  }
   if (threat) {
     const inp = document.getElementById('chat-input'), text = inp.value.trim();
     inp.value = '';

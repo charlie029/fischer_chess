@@ -28,6 +28,7 @@ QUIET_CP = 50            # nothing gains more than half a pawn: a quiet position
 EQUIV_CP = 50            # another opponent move this close to the best threat also counts as correct
 ASK_THREAT = 1.0         # share of threat puzzles that get the question (one setting; 1.0 = every one)
 ASK_QUIET = 1.0          # share of quiet puzzles that get it (quiet ones are rarer, so all of them)
+OPEN_REASONS = ("unclear", "already decided")   # still asked (every puzzle looks the same), but not graded
 DECIDED_CP = 1500        # the player is already winning or losing by this much: the question means nothing
 LOOK_SECS = 0.6          # engine time per look; two looks per puzzle
 MULTIPV = 5
@@ -168,6 +169,8 @@ def check_puzzle(conn, puzzle_id, engine, rng=random, secs=LOOK_SECS):
         asked = int(rng.random() < ASK_THREAT)
     elif res["kind"] == "quiet":
         asked = int(rng.random() < ASK_QUIET)
+    elif res.get("reason") in OPEN_REASONS:
+        asked = int(rng.random() < ASK_THREAT)   # asked like the rest so the question gives nothing away; not graded
     conn.execute("INSERT OR IGNORE INTO puzzle_threats (puzzle_id, user_id, kind, reason, last_uci, last_san, "
                  "threat_uci, threat_san, ok_uci, gain_cp, asked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                  (row["id"], row["user_id"], res["kind"], res.get("reason"), last_uci, last_san,
@@ -188,6 +191,10 @@ def run_pending(conn, engine, limit=50, user_id=None, rng=random, secs=LOOK_SECS
     return out
 
 
+def _askable(t):
+    return t["kind"] in ("threat", "quiet") or (t["kind"] == "skip" and t["reason"] in OPEN_REASONS)
+
+
 def state(puzzle_id):
     """What the page needs before the puzzle: the last move, and whether to ask. Never the answer."""
     conn = get_db()
@@ -200,8 +207,7 @@ def state(puzzle_id):
         raise ThreatError("Unknown puzzle.")
     if not t:
         return {"ask": False, "last_uci": None}
-    ask = bool(t["asked"]) and t["answered_at"] is None and t["kind"] in ("threat", "quiet") \
-        and p["status"] in PERSONAL
+    ask = bool(t["asked"]) and t["answered_at"] is None and _askable(t) and p["status"] in PERSONAL
     out = {"ask": ask, "last_uci": t["last_uci"], "last_san": t["last_san"]}
     if ask:
         out["fen"] = passed(chess.Board(p["fen"])).fen()
@@ -214,7 +220,7 @@ def answer(puzzle_id, given, ms=None):
     try:
         t = conn.execute("SELECT * FROM puzzle_threats WHERE puzzle_id = ?", (puzzle_id,)).fetchone()
         p = conn.execute("SELECT fen FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
-        if not t or not p or not t["asked"] or t["kind"] not in ("threat", "quiet"):
+        if not t or not p or not t["asked"] or not _askable(t):
             raise ThreatError("There is no question for this puzzle.")
         if t["answered_at"] is None:
             given = str(given or "")
@@ -227,7 +233,9 @@ def answer(puzzle_id, given, ms=None):
                 if mv not in after.legal_moves:
                     raise ThreatError("Try a move for the other side.")
                 given = mv.uci()
-            if t["kind"] == "quiet":
+            if t["kind"] == "skip":
+                ok = None                     # an unclear or decided position: recorded, never graded
+            elif t["kind"] == "quiet":
                 ok = given == "none"
             else:
                 ok = given != "none" and any(given[:4] == u[:4] for u in (t["ok_uci"] or t["threat_uci"]).split(","))
@@ -237,10 +245,12 @@ def answer(puzzle_id, given, ms=None):
                 ms = None
             # Only the first answer counts: a second tab or a retry can't change it.
             conn.execute("UPDATE puzzle_threats SET answer = ?, correct = ?, ms = ?, answered_at = CURRENT_TIMESTAMP "
-                         "WHERE puzzle_id = ? AND answered_at IS NULL", (given, int(ok), ms, puzzle_id))
+                         "WHERE puzzle_id = ? AND answered_at IS NULL", (given, None if ok is None else int(ok), ms, puzzle_id))
             conn.commit()
             t = conn.execute("SELECT * FROM puzzle_threats WHERE puzzle_id = ?", (puzzle_id,)).fetchone()
-        return {"correct": bool(t["correct"]), "kind": t["kind"], "answer": t["answer"],
+        graded = t["correct"] is not None
+        return {"correct": bool(t["correct"]) if graded else None, "graded": graded,
+                "kind": t["kind"] if graded else "open", "answer": t["answer"],
                 "threat_uci": t["threat_uci"], "threat_san": t["threat_san"]}
     finally:
         conn.close()

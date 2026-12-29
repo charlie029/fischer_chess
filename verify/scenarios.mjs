@@ -266,7 +266,7 @@ async function oppSetup(page) {
   }, OPP_FEN);
 }
 const cardText = page => page.locator('#opp-card').innerText();
-const waitCard = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('feedback').innerText), re, { timeout: 90000 });
+const waitCard = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('opp-card').innerText), re, { timeout: 90000 });
 const oppMove = (page, from, to) => page.evaluate(([f, t]) => { const r = onDrop(f, t); if (r !== 'snapback') onSnapEnd(); }, [from, to]);
 
 scenario('opp-review', 'Play as Your Opponent: a wrong move offers a test, wrong and right replies are judged, the puzzle comes back, nothing is scored', async page => {
@@ -1087,11 +1087,11 @@ c.execute("DELETE FROM puzzle_threats WHERE user_id = ?", (uid,))
 c.execute("DELETE FROM puzzles WHERE user_id = ? AND reason = 'threat-test'", (uid,))
 gid = c.execute("INSERT INTO games (user_id, pgn, white, black, event, date) VALUES (?, ?, 'w', 'b', 'Threat test', '2026.12.28')", (uid, pgn)).lastrowid
 ids = []
-for n, kind in ((3, 'threat'), (4, 'quiet'), (5, 'threat')):
+for n, kind in ((3, 'threat'), (4, 'quiet'), (5, 'threat'), (6, 'skip')):
     pid = c.execute("INSERT INTO puzzles (user_id, game_id, fen, best_move_uci, best_move_san, reason, drop_cp, move_number, turn, status) "
                     "VALUES (?, ?, ?, 'd8e7', 'Qe7', 'threat-test', 300, 3, 'black', 'active')", (uid, gid, "${THREAT_FEN}" + str(n))).lastrowid
-    c.execute("INSERT INTO puzzle_threats (puzzle_id, user_id, kind, last_uci, last_san, threat_uci, threat_san, ok_uci, gain_cp, asked) "
-              "VALUES (?, ?, ?, 'f1c4', 'Bc4', ?, ?, ?, 900, 1)", (pid, uid, kind, 'h5f7' if kind == 'threat' else None,
+    c.execute("INSERT INTO puzzle_threats (puzzle_id, user_id, kind, reason, last_uci, last_san, threat_uci, threat_san, ok_uci, gain_cp, asked) "
+              "VALUES (?, ?, ?, ?, 'f1c4', 'Bc4', ?, ?, ?, 900, 1)", (pid, uid, kind, 'unclear' if kind == 'skip' else None, 'h5f7' if kind == 'threat' else None,
               'Qxf7#' if kind == 'threat' else None, 'h5f7' if kind == 'threat' else None))
     ids.append(pid)
 c.commit()
@@ -1162,6 +1162,12 @@ print(json.dumps([c.execute("SELECT COUNT(*) FROM puzzle_attempts WHERE puzzle_i
   await page.waitForFunction(() => !threat, null, { timeout: 5000 });
   check(/✓ Correct/.test(await thCard(page)), 'typing the threat is right');
   shots.push(await shot(page, 'threat-correct'));
+  // An unclear position is asked the same way but not graded.
+  await jumpTo(page, ids[3]);
+  await page.waitForFunction(() => threat, null, { timeout: 5000 }).catch(() => { throw new Fail('every eligible puzzle asks, graded or not'); });
+  await page.click('#th-none');
+  await page.waitForFunction(() => !threat, null, { timeout: 5000 });
+  check(/Now find your move\./.test(await thCard(page)), 'an ungraded answer gets the neutral line');
   // The answered puzzle never asks again.
   await jumpTo(page, ids[1]);
   await page.waitForTimeout(800);

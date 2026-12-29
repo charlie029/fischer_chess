@@ -148,6 +148,19 @@ class QuestionTest(Base):
         self.assertEqual(threats.run_pending(self.conn, THREAT), {"threat": 1})
         self.assertEqual(threats.pending_ids(self.conn), [])
 
+    def test_unclear_position_is_asked_but_not_graded(self):
+        self.assertEqual(self.check(FakeEngine(0, [("g1f3", 120)])), "skip")
+        self.assertTrue(threats.state(self.pid)["ask"])             # every puzzle looks the same to the player
+        r = threats.answer(self.pid, "g1f3")
+        self.assertEqual((r["graded"], r["correct"], r["kind"], r["threat_uci"]), (False, None, "open", None))
+        self.assertFalse(threats.state(self.pid)["ask"])
+
+    def test_in_check_is_never_asked(self):
+        self.check(FakeEngine(0, []))
+        self.conn.execute("UPDATE puzzle_threats SET kind = 'skip', reason = 'in check', asked = 0")
+        self.conn.commit()
+        self.assertFalse(threats.state(self.pid)["ask"])
+
     def test_unchecked_puzzle_asks_nothing(self):
         self.assertEqual(threats.state(self.pid), {"ask": False, "last_uci": None})
 
