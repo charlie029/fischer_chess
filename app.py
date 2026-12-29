@@ -630,6 +630,50 @@ def api_db_review_update(review_id):
         return jsonify({"error": str(e)}), 400
 
 
+@app.route("/api/db/puzzles/<int:puzzle_id>/threat", methods=["GET"])
+def api_db_threat_state(puzzle_id):
+    import threats
+    try:
+        return jsonify(threats.state(puzzle_id))
+    except threats.ThreatError as e:
+        return jsonify({"error": str(e)}), 404
+
+
+@app.route("/api/db/puzzles/<int:puzzle_id>/threat", methods=["POST"])
+def api_db_threat_answer(puzzle_id):
+    import threats
+    data = request.get_json() or {}
+    try:
+        return jsonify(threats.answer(puzzle_id, data.get("answer"), data.get("ms")))
+    except threats.ThreatError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+def _threat_worker(every=120, batch=20):
+    """Check newly imported puzzles in the background, a few at a time, so none waits on the engine."""
+    import threading
+    import time
+    import chess.engine
+    import threats
+
+    def loop():
+        while True:
+            time.sleep(every)
+            path = threats.engine_path()
+            if not path:
+                continue
+            try:
+                conn = db.get_db()
+                if threats.pending_ids(conn, 1):
+                    with chess.engine.SimpleEngine.popen_uci(path) as eng:
+                        eng.configure({"Threads": 1})
+                        threats.run_pending(conn, eng, batch)
+                conn.close()
+            except Exception as e:   # never take the site down; try again next round
+                print("threat worker:", e)
+    threading.Thread(target=loop, daemon=True, name="threat-worker").start()
+
+
 @app.route("/api/db/puzzles/<int:puzzle_id>/attempt", methods=["POST"])
 def api_db_record_attempt(puzzle_id):
     data = request.get_json() or {}
@@ -1658,6 +1702,8 @@ def api_db_loss_detail(username, game_id):
 
 
 if __name__ == "__main__":
+    if os.environ.get("FISCHER_THREAT_WORKER", "1") != "0":
+        _threat_worker()
     # Loopback by default so a local run isn't reachable from the LAN. A server deploy
     # must opt in to a wider bind explicitly via FISCHER_HOST.
     app.run(debug=os.environ.get('FLASK_DEBUG', 'false').lower() == 'true',

@@ -55,6 +55,18 @@
   .chat-messages .msg.sys { color: #888; }
   .chat-messages .msg.ok { color: #4ecca3; }
   .chat-messages .msg.err { color: #e94560; }
+  #threat-card { padding: 10px 14px; border-bottom: 1px solid #333; }
+  #threat-card .th-side { display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:6px; background:#2a2f45; margin-bottom:8px; }
+  #threat-card .th-side.w { color:#ffd166; } #threat-card .th-side.b { color:#4ecca3; }
+  #threat-card .th-q { font-size:1.25em; font-weight:800; margin:0 0 6px; color:#fff; }
+  #threat-card .th-c { font-size:.9em; color:#aab; margin:2px 0; }
+  #threat-card .th-none { width:100%; margin-top:10px; padding:9px; border-radius:8px; border:1px solid #4a5578; background:#2a3352; color:#fff; font-weight:700; font-size:14px; cursor:pointer; }
+  #threat-card .th-none:hover, #threat-card .th-none:focus-visible { border-color:#ffd166; }
+  #threat-card .th-note { margin-top:8px; color:#ffd166; font-size:.9em; min-height:1em; }
+  #threat-card .th-res { padding:8px 10px; border-radius:8px; font-weight:700; }
+  #threat-card .th-res.ok { background:#16382f; color:#4ecca3; } #threat-card .th-res.no { background:#3a1a24; color:#ff7a90; }
+  #board .last-move { box-shadow: inset 0 0 0 999px rgba(246, 224, 94, .45); }
+  #board .threat-flash { box-shadow: inset 0 0 0 999px rgba(233, 69, 96, .6) !important; }
   .chat-input-row { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid #333; }
   .chat-input-row input { flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid #333; background: #0d1117; color: #e0e0e0; font-size: 14px; }
   .chat-input-row button { padding: 6px 12px; border-radius: 6px; border: 1px solid #333; background: #e94560; color: #fff; font-size: 14px; cursor: pointer; }
@@ -533,6 +545,7 @@
     </div>
     <div class="chat-panel" id="chat-panel" style="display:none">
       <h3>Move Input</h3>
+      <div id="threat-card" style="display:none" role="status" aria-live="polite"></div>
       <div class="chat-messages" id="chat-messages"></div>
       <div class="chat-input-row">
         <input id="chat-input" type="text" placeholder="e.g. Nf3 or g1f3" autocomplete="off">
@@ -659,6 +672,7 @@ function onDrop(src, tgt) {
 // Make src->tgt on `game` and judge it. Returns 'snapback' for an illegal or wrong move.
 function attemptMove(src, tgt, promo) {
   if (current && current.waiting) return 'snapback';
+  if (threat) return threatAttempt(src, tgt, promo);
   if (opp) return (opp.step === 'play' || opp.step === 'wrong') ? oppAttempt(src, tgt, promo) : 'snapback';
   if (solved) {
     const move = game.move({ from: src, to: tgt, promotion: promo });
@@ -713,6 +727,7 @@ boardEl.addEventListener('click', e => {
   const sq = el.getAttribute('data-square');
   hidePromoPicker();
   const mine = game.get(sq) && game.get(sq).color === game.turn();
+  if (threat && game.get(sq) && !mine && !tapFrom) threatNote(`Try a ${sideName(threat.side).toLowerCase()} piece.`);
   if (tapFrom && sq === tapFrom) { tapClear(); return; }
   if (tapFrom && game.moves({ square: tapFrom, verbose: true }).some(m => m.to === sq)) {
     if (isPromotion(tapFrom, sq)) { showPromoPicker(tapFrom, sq); return; }
@@ -787,6 +802,7 @@ function judgeBattleStep(move, p) {
 // Score a move already made on `game`. Returns true if it solved the puzzle;
 // on a wrong move it is undone from `game` (the caller resyncs the board).
 function judgeMove(move) {
+  threatDismiss();
   const p = puzzles[idx];
   const uci = move.from + move.to, uciQ = uci + 'q';
   const multi = !!(p.battle && p.line && p.line.length > 1);
@@ -873,6 +889,7 @@ function chatMsg(text, cls) {
 
 function loadPuzzle() {
   oppReset();
+  threatReset();
   const p = puzzles[idx];
   current = p;
   solvedGap = null;
@@ -913,6 +930,7 @@ function loadPuzzle() {
   document.getElementById('bt-themes-row').style.display = 'none';
   document.querySelector('#game-card h3').textContent = p.battle ? 'About this game' : 'Game Info';
   if (p.battle) document.getElementById('info-rating').textContent = p.rating || '';
+  if (!p.battle) threatLoad(p);
 }
 
 let attempts = 0;
@@ -958,7 +976,7 @@ function renderThinkMeter() {
   const firstTry = attempts === 0 && !hintUsed;
   const pct = Math.min(100, secs / DEEP_THINK_SECS * 100);
   const ready = firstTry && secs >= DEEP_THINK_SECS;
-  el.style.display = (solved || opp) ? 'none' : '';
+  el.style.display = (solved || opp || threat) ? 'none' : '';
   el.querySelector('.tm-fill').style.width = (firstTry ? pct : 0) + '%';
   el.querySelector('.tm-fill').style.background = ready ? '#ffd700' : '#5aa9ff';
   el.querySelector('.tm-label').textContent = !firstTry
@@ -1295,6 +1313,124 @@ function oppReset() {
   const el = document.getElementById('opp-card');
   if (el) { el.style.display = 'none'; el.innerHTML = ''; }
 }
+
+// ---- Find the Threat (v2.1, see threats.py) ----
+// Before an own-game puzzle the player plays the opponent's threat on a practice copy (or taps
+// "No immediate threat"). The server already knows the answer; the page only asks and shows the
+// result. Practice moves never reach judgeMove, the think timer or Candidates.
+let threat = null;          // the open question, or null
+let threatSeq = 0;          // bumps on every puzzle load; late answers from the server are dropped
+let lastMoveSq = [];        // the opponent's last move, highlighted on the board
+const THREAT_LOCK = ['hint-btn', 'cand-btn', 'engine-btn'];
+const sideName = c => c === 'w' ? 'White' : 'Black';
+
+function paintLastMove() {
+  boardEl.querySelectorAll('.last-move').forEach(n => n.classList.remove('last-move'));
+  lastMoveSq.forEach(s => { const el = sqEl(s); if (el) el.classList.add('last-move'); });
+}
+function threatLock(on) {
+  THREAT_LOCK.forEach(id => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    if (on) { b.dataset.thTitle = b.title || ''; b.disabled = true; b.title = 'Answer the threat question first'; }
+    else if (b.dataset.thTitle !== undefined) { b.disabled = false; b.title = b.dataset.thTitle; delete b.dataset.thTitle; }
+  });
+}
+function threatCard(html) {
+  const el = document.getElementById('threat-card');
+  el.innerHTML = html || '';
+  el.style.display = html ? '' : 'none';
+}
+function threatNote(text) { const n = document.querySelector('#threat-card .th-note'); if (n) n.textContent = text; }
+
+// A new puzzle, player or sign-off: drop the question (it stays pending on the server).
+function threatReset() {
+  threatSeq++;
+  if (threat) threatLock(false);
+  threat = null;
+  lastMoveSq = [];
+  paintLastMove();
+  threatCard('');
+  document.getElementById('chat-input').placeholder = 'e.g. Nf3 or g1f3';
+}
+
+async function threatLoad(p) {
+  const seq = threatSeq;
+  let st;
+  try { st = await (await fetch(`/api/db/puzzles/${p.id}/threat`)).json(); } catch (e) { return; }
+  if (seq !== threatSeq || current !== p || !st || st.error) return;
+  if (st.last_uci) { lastMoveSq = [st.last_uci.slice(0, 2), st.last_uci.slice(2, 4)]; paintLastMove(); }
+  if (!st.ask || solved || attempts || moveHistory.length) return;   // already moving: never interrupt
+  const g = new Chess(st.fen);
+  if (!g.fen()) return;
+  threat = { p, seq, saved: game, fen: st.fen, side: g.turn(), lastSan: st.last_san, t0: performance.now(), busy: false };
+  game = g;
+  pauseThink(); clearInterval(meterTimer); thinkMs = 0; thinkSince = null;   // threat time never counts
+  threatLock(true);
+  const who = sideName(threat.side);
+  threatCard(`<span class="th-side ${threat.side}">○ Move ${who}</span>
+    <p class="th-q">What is ${who} threatening?</p>
+    ${st.last_san ? `<p class="th-c">${who} just played ${bEsc(st.last_san)}.</p>` : ''}
+    <p class="th-c">Imagine you skip your turn. Play ${who}'s next move.</p>
+    <button type="button" class="th-none" id="th-none">No immediate threat</button>
+    <div class="th-note" aria-live="polite"></div>`);
+  document.getElementById('th-none').onclick = () => threatSubmit('none');
+  document.getElementById('chat-input').placeholder = `Your move as ${who}`;
+  showFeedback(`What is ${who} threatening?`, 'info');
+  renderThinkMeter();
+}
+
+// A move on the practice board. Returns 'snapback' when it isn't a legal move for the opponent.
+function threatAttempt(src, tgt, promo) {
+  if (threat.busy) return 'snapback';
+  const move = game.move({ from: src, to: tgt, promotion: promo });
+  if (!move) { threatNote(`Try a ${sideName(threat.side).toLowerCase()} piece.`); return 'snapback'; }
+  threatSubmit(moveUci(move));
+}
+
+async function threatSubmit(answer) {
+  const t = threat;
+  if (!t || t.busy) return;
+  t.busy = true;
+  const ms = Math.round(performance.now() - t.t0);
+  let res = null, bad = null;
+  try {
+    const r = await fetch(`/api/db/puzzles/${t.p.id}/threat`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answer, ms }) });
+    const d = await r.json();
+    if (r.ok) res = d; else if (r.status === 400 && answer !== 'none') bad = d.error;
+  } catch (e) { /* ungraded: back to the puzzle with no message */ }
+  if (threat !== t || t.seq !== threatSeq) return;   // the player moved on
+  if (bad) { game.undo(); board.position(game.fen()); t.busy = false; threatNote(`Try a ${sideName(t.side).toLowerCase()} piece.`); return; }
+  threatFinish(t, res);
+}
+
+function threatFinish(t, res) {
+  threat = null;
+  game = t.saved;
+  board.position(t.p.fen, false);
+  tapClear();
+  threatLock(false);
+  document.getElementById('chat-input').placeholder = 'e.g. Nf3 or g1f3';
+  let line = '', ok = false;
+  if (res) {
+    ok = res.correct;
+    line = ok ? (res.kind === 'quiet' ? '✓ No immediate threat' : '✓ Correct')
+              : (res.kind === 'quiet' ? '✗ There was no immediate threat' : `✗ The threat was ${bEsc(res.threat_san)}`);
+  }
+  threatCard(line ? `<div class="th-res ${ok ? 'ok' : 'no'}">${line}</div>` : '');
+  setTimeout(paintLastMove, 0);
+  if (res && !ok && res.kind === 'threat' && res.threat_uci) {
+    const sqs = [res.threat_uci.slice(0, 2), res.threat_uci.slice(2, 4)], seq = threatSeq;
+    setTimeout(() => { if (seq === threatSeq) sqs.forEach(s => { const el = sqEl(s); if (el) el.classList.add('threat-flash'); }); }, 0);
+    setTimeout(() => boardEl.querySelectorAll('.threat-flash').forEach(n => n.classList.remove('threat-flash')), 2200);
+  }
+  showFeedback('Find the best move for ' + t.p.turn, 'info');
+  startThinkTimer();   // the puzzle's own clock starts now
+}
+
+// The result line stays until the first real move.
+function threatDismiss() { if (!threat) threatCard(''); }
 
 async function reviewCandidates(p) {
   if (!candidates.length) return;
@@ -2844,7 +2980,7 @@ document.getElementById('counter-input').addEventListener('keydown', function(e)
   if (e.key === 'Enter') { this.blur(); }
 });
 document.getElementById('hint-btn').addEventListener('click', () => {
-  if (opp) return;
+  if (opp || threat) return;
   const p = current;
   if (!p) return;
   if (!solved) hintUsed = true;  // a hinted solve doesn't earn the deep-think bonus
@@ -2876,11 +3012,23 @@ document.getElementById('bookmark-btn').addEventListener('click', async () => {
   loadPuzzle();
 });
 
-$(window).resize(() => board.resize());
+$(window).resize(() => { board.resize(); paintLastMove(); });
 
 function handleChatMove() {
   if (current && current.waiting) return;
   if (opp) { document.getElementById('chat-input').value = ''; chatMsg('Use the board for this one.', 'sys'); return; }
+  if (threat) {
+    const inp = document.getElementById('chat-input'), text = inp.value.trim();
+    inp.value = '';
+    if (!text || threat.busy) return;
+    let mv = null;
+    try { mv = game.move(text); } catch (e) { mv = null; }
+    if (!mv && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(text)) mv = game.move({ from: text.slice(0, 2), to: text.slice(2, 4), promotion: text[4] || 'q' });
+    if (!mv) { threatNote(`Try a ${sideName(threat.side).toLowerCase()} piece.`); return; }
+    board.position(game.fen());
+    threatSubmit(moveUci(mv));
+    return;
+  }
   const input = document.getElementById('chat-input');
   const text = input.value.trim();
   input.value = '';
@@ -3181,7 +3329,7 @@ function loadUsers() {
 }
 
 function loginUser(username) {
-  oppReset();
+  oppReset(); threatReset();
   activeProfile = username;
   localStorage.setItem('fischer_user', username);
   document.getElementById('user-select-panel').style.display = 'none';
@@ -3198,7 +3346,7 @@ function loginUser(username) {
 }
 
 function signOff() {
-  oppReset();
+  oppReset(); threatReset();
   TEAM = null; if (typeof renderTeamStrip === 'function') { renderTeamStrip(); applyKeepsakes(); }
   activeProfile = null;
   tourLast = null;
