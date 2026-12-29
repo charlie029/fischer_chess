@@ -1123,11 +1123,19 @@ scenario('threat-check', 'Find the Threat: the question replaces the prompt, a w
   check(await dropMove(page, 'e8', 'e7') === 'snapback', 'a black piece snaps back');
   check(/Try a white piece/.test(await thCard(page)), 'tapping a black piece says to try a white one');
   check(await page.evaluate(() => !!threat), 'the question stays open');
-  // 2. A wrong answer.
+  // 2. Wrong answers ask again; the third shows the threat.
   await dropMove(page, 'g1', 'f3');
-  await page.waitForFunction(() => !threat, null, { timeout: 5000 }).catch(() => { throw new Fail('a legal answer should close the question'); });
+  await page.waitForFunction(() => /Try again/.test(document.getElementById('threat-card').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('a wrong answer should ask again'); });
+  check(await page.evaluate(() => !!threat && game.fen() === threat.fen), 'the question stays open on the same practice board');
+  check(!/Qxf7/.test(await thCard(page)), 'nothing is revealed while it asks again');
+  shots.push(await shot(page, 'threat-try-again'));
+  await page.click('#th-none');
+  await page.waitForFunction(() => /One more try/.test(document.getElementById('threat-card').innerText), null, { timeout: 5000 });
+  await dropMove(page, 'd2', 'd3');
+  await page.waitForFunction(() => !threat, null, { timeout: 5000 }).catch(() => { throw new Fail('the third wrong answer should end the question'); });
   const res = await thCard(page);
-  check(/The threat was Qxf7#/.test(res), `wrong answer shows the threat: ${res}`);
+  check(/Not quite\./.test(res) && /The threat was Qxf7#/.test(res), `the third wrong answer shows the threat: ${res}`);
   const st = await page.evaluate(() => ({ fen: game.fen(), turn: game.turn(), hint: document.getElementById('hint-btn').disabled, att: attempts }));
   check(st.fen === THREAT_FEN + '3' && st.turn === 'b' && !st.hint && st.att === 0, `the original puzzle comes back for Black: ${JSON.stringify(st)}`);
   check(await page.locator('#board .threat-flash').count() === 2, 'the threat move flashes on the board');
@@ -1150,7 +1158,7 @@ print(json.dumps([c.execute("SELECT COUNT(*) FROM puzzle_attempts WHERE puzzle_i
   await page.waitForFunction(() => threat, null, { timeout: 5000 });
   await page.click('#th-none');
   await page.waitForFunction(() => !threat, null, { timeout: 5000 });
-  check(/✓ No immediate threat/.test(await thCard(page)), 'a quiet position answered with No immediate threat is right');
+  check(/✓ Correct!/.test(await thCard(page)) && /no immediate threat/.test(await thCard(page)), 'a right No immediate threat says Correct');
   // 5. Pending survives navigation; a typed answer works.
   await jumpTo(page, ids[2]);
   await page.waitForFunction(() => threat, null, { timeout: 5000 });
@@ -1160,14 +1168,14 @@ print(json.dumps([c.execute("SELECT COUNT(*) FROM puzzle_attempts WHERE puzzle_i
   await page.fill('#chat-input', 'Qxf7#');
   await page.press('#chat-input', 'Enter');
   await page.waitForFunction(() => !threat, null, { timeout: 5000 });
-  check(/✓ Correct/.test(await thCard(page)), 'typing the threat is right');
+  check(/✓ Correct!/.test(await thCard(page)) && /That's the threat: Qxf7#/.test(await thCard(page)), 'typing the threat is right');
   shots.push(await shot(page, 'threat-correct'));
   // An unclear position is asked the same way but not graded.
   await jumpTo(page, ids[3]);
   await page.waitForFunction(() => threat, null, { timeout: 5000 }).catch(() => { throw new Fail('every eligible puzzle asks, graded or not'); });
   await page.click('#th-none');
   await page.waitForFunction(() => !threat, null, { timeout: 5000 });
-  check(/Now find your move\./.test(await thCard(page)), 'an ungraded answer gets the neutral line');
+  check(/Good look!/.test(await thCard(page)), 'an ungraded answer gets the friendly line');
   // The answered puzzle never asks again.
   await jumpTo(page, ids[1]);
   await page.waitForTimeout(800);

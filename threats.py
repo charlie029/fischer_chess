@@ -25,6 +25,7 @@ def get_db():
 
 THREAT_CP = 200          # the opponent's move wins at least 2 pawns (or mates): a real threat
 QUIET_CP = 50            # nothing gains more than half a pawn: a quiet position
+MAX_TRIES = 3            # wrong tries before the answer is shown
 EQUIV_CP = 50            # another opponent move this close to the best threat also counts as correct
 ASK_THREAT = 1.0         # share of threat puzzles that get the question (one setting; 1.0 = every one)
 ASK_QUIET = 1.0          # share of quiet puzzles that get it (quiet ones are rarer, so all of them)
@@ -50,10 +51,14 @@ def init(conn):
         threat_uci TEXT, threat_san TEXT, ok_uci TEXT,
         gain_cp INTEGER,
         asked INTEGER NOT NULL DEFAULT 0,
-        answer TEXT, correct INTEGER, ms INTEGER, answered_at TIMESTAMP,
+        answer TEXT, correct INTEGER,    -- the first try's answer and whether it was right
+        tries INTEGER NOT NULL DEFAULT 0, ms INTEGER,
+        answered_at TIMESTAMP,           -- set when the question is done (right, out of tries, or ungraded)
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_threats_user ON puzzle_threats(user_id)")
+    if "tries" not in [r[1] for r in conn.execute("PRAGMA table_info(puzzle_threats)")]:
+        conn.execute("ALTER TABLE puzzle_threats ADD COLUMN tries INTEGER NOT NULL DEFAULT 0")
 
 
 def engine_path():
@@ -215,13 +220,18 @@ def state(puzzle_id):
 
 
 def answer(puzzle_id, given, ms=None):
-    """Grade the answer once: a move in the passed position (uci) or 'none'. Returns the result."""
+    """Grade one try: a move in the passed position (uci) or 'none'.
+
+    A wrong try keeps the question open (done: False, nothing revealed) until MAX_TRIES. The first
+    try's answer and correctness are kept as the record; the question is done when a try is right,
+    the tries run out, or the position is ungraded (any answer ends it)."""
     conn = get_db()
     try:
         t = conn.execute("SELECT * FROM puzzle_threats WHERE puzzle_id = ?", (puzzle_id,)).fetchone()
         p = conn.execute("SELECT fen FROM puzzles WHERE id = ?", (puzzle_id,)).fetchone()
         if not t or not p or not t["asked"] or not _askable(t):
             raise ThreatError("There is no question for this puzzle.")
+        right = None
         if t["answered_at"] is None:
             given = str(given or "")
             if given != "none":
@@ -234,23 +244,32 @@ def answer(puzzle_id, given, ms=None):
                     raise ThreatError("Try a move for the other side.")
                 given = mv.uci()
             if t["kind"] == "skip":
-                ok = None                     # an unclear or decided position: recorded, never graded
+                right = None                  # an unclear or decided position: recorded, never graded
             elif t["kind"] == "quiet":
-                ok = given == "none"
+                right = given == "none"
             else:
-                ok = given != "none" and any(given[:4] == u[:4] for u in (t["ok_uci"] or t["threat_uci"]).split(","))
+                right = given != "none" and any(given[:4] == u[:4] for u in (t["ok_uci"] or t["threat_uci"]).split(","))
             try:
                 ms = max(0, min(600000, int(ms))) if ms is not None else None
             except (TypeError, ValueError):
                 ms = None
-            # Only the first answer counts: a second tab or a retry can't change it.
-            conn.execute("UPDATE puzzle_threats SET answer = ?, correct = ?, ms = ?, answered_at = CURRENT_TIMESTAMP "
-                         "WHERE puzzle_id = ? AND answered_at IS NULL", (given, None if ok is None else int(ok), ms, puzzle_id))
+            tries = (t["tries"] or 0) + 1
+            done = right is None or right or tries >= MAX_TRIES
+            first = (t["tries"] or 0) == 0
+            conn.execute("UPDATE puzzle_threats SET tries = ?, "
+                         "answer = CASE WHEN ? THEN ? ELSE answer END, correct = CASE WHEN ? THEN ? ELSE correct END, "
+                         "ms = ?, answered_at = CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END "
+                         "WHERE puzzle_id = ? AND answered_at IS NULL",
+                         (tries, first, given, first, None if right is None else int(right), ms, done, puzzle_id))
             conn.commit()
             t = conn.execute("SELECT * FROM puzzle_threats WHERE puzzle_id = ?", (puzzle_id,)).fetchone()
-        graded = t["correct"] is not None
-        return {"correct": bool(t["correct"]) if graded else None, "graded": graded,
-                "kind": t["kind"] if graded else "open", "answer": t["answer"],
-                "threat_uci": t["threat_uci"], "threat_san": t["threat_san"]}
+            if not done:
+                return {"done": False, "correct": False, "tries": tries, "tries_left": MAX_TRIES - tries}
+        graded = t["kind"] != "skip"
+        if right is None and graded:          # asked again after it was finished: report the first try
+            right = bool(t["correct"])
+        return {"done": True, "correct": right if graded else None, "graded": graded,
+                "kind": t["kind"] if graded else "open", "first_try": t["correct"] == 1 if graded else None,
+                "tries": t["tries"], "threat_uci": t["threat_uci"], "threat_san": t["threat_san"]}
     finally:
         conn.close()

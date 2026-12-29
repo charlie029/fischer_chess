@@ -103,13 +103,30 @@ class QuestionTest(Base):
         self.assertEqual(chess.Board(st["fen"]).turn, chess.WHITE)    # the player skips: the opponent moves
         self.assertFalse({"threat_uci", "threat_san", "ok_uci", "kind"} & set(st))
 
-    def test_wrong_answer_shows_the_threat_and_counts_once(self):
+    def test_wrong_tries_ask_again_then_show_the_threat(self):
         self.check(THREAT)
         r = threats.answer(self.pid, "g1f3", 4000)
-        self.assertEqual((r["correct"], r["threat_san"]), (False, "Qxf7#"))
-        r2 = threats.answer(self.pid, "h5f7")                       # a second answer changes nothing
-        self.assertFalse(r2["correct"])
+        self.assertEqual((r["done"], r["correct"], r["tries_left"]), (False, False, 2))
+        self.assertNotIn("threat_san", r)                          # nothing revealed while it asks again
+        self.assertTrue(threats.state(self.pid)["ask"])            # still pending after a reload
+        threats.answer(self.pid, "none")
+        r = threats.answer(self.pid, "d2d3")
+        self.assertEqual((r["done"], r["correct"], r["threat_san"], r["first_try"]), (True, False, "Qxf7#", False))
         self.assertFalse(threats.state(self.pid)["ask"])           # never asked again, even on a retry
+        self.assertEqual(threats.answer(self.pid, "h5f7")["correct"], False)   # finished: a late try changes nothing
+        row = self.conn.execute("SELECT answer, correct, tries FROM puzzle_threats WHERE puzzle_id = ?", (self.pid,)).fetchone()
+        self.assertEqual(tuple(row), ("g1f3", 0, 3))               # the first try is the record
+
+    def test_right_on_the_second_try(self):
+        self.check(THREAT)
+        threats.answer(self.pid, "none")
+        r = threats.answer(self.pid, "h5f7")
+        self.assertEqual((r["done"], r["correct"], r["first_try"]), (True, True, False))
+        self.assertFalse(threats.state(self.pid)["ask"])
+
+    def test_answers_never_touch_the_puzzle(self):
+        self.check(THREAT)
+        threats.answer(self.pid, "g1f3", 4000)
         p = self.conn.execute("SELECT status FROM puzzles WHERE id = ?", (self.pid,)).fetchone()[0]
         self.assertEqual(p, "active")
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM puzzle_attempts").fetchone()[0], 0)
@@ -121,7 +138,8 @@ class QuestionTest(Base):
                         "active", FEN.replace(" 3 3", " 3 4"))   # same position, its own row
         self.conn.commit()
         threats.check_puzzle(self.conn, pid2, THREAT, random.Random(1)); self.conn.commit()
-        self.assertFalse(threats.answer(pid2, "none")["correct"])
+        r = threats.answer(pid2, "none")
+        self.assertEqual((r["done"], r["correct"]), (False, False))
 
     def test_quiet_position(self):
         self.check(QUIET)
