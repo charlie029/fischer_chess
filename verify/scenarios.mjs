@@ -266,7 +266,7 @@ async function oppSetup(page) {
   }, OPP_FEN);
 }
 const cardText = page => page.locator('#opp-card').innerText();
-const waitCard = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('feedback').innerText), re, { timeout: 90000 });
+const waitCard = (page, re) => page.waitForFunction(r => new RegExp(r).test(document.getElementById('opp-card').innerText), re, { timeout: 90000 });
 const oppMove = (page, from, to) => page.evaluate(([f, t]) => { const r = onDrop(f, t); if (r !== 'snapback') onSnapEnd(); }, [from, to]);
 
 scenario('opp-review', 'Play as Your Opponent: a wrong move offers a test, wrong and right replies are judged, the puzzle comes back, nothing is scored', async page => {
@@ -1076,6 +1076,111 @@ scenario('team-battle', 'Team: choose two teammates, fight with all three, Team 
   check(await page.locator('#dex-modal .dx:not(.found)').count() > 10 && /Undiscovered/.test(await page.locator('#dex-modal').innerText()), 'undiscovered attacks show as silhouettes');
   shots.push(await shot(page, 'combodex'));
   return { detail: `lead + 2 teammates, one HP bar, Team Power filled, then ${after.name} fired in the arena; one ComboDex entry`, shots };
+});
+
+// ---- v2.1: Find the Threat ----
+const THREAT_FEN = 'r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 ';   // + move number
+const PLANT_THREATS = PY_HEAD + `
+import json
+pgn = '[Event "Threat test"]\\n[White "w"]\\n[Black "b"]\\n\\n1. e4 e5 2. Qh5 Nc6 3. Bc4 *\\n'
+c.execute("DELETE FROM puzzle_threats WHERE user_id = ?", (uid,))
+c.execute("DELETE FROM puzzles WHERE user_id = ? AND reason = 'threat-test'", (uid,))
+gid = c.execute("INSERT INTO games (user_id, pgn, white, black, event, date) VALUES (?, ?, 'w', 'b', 'Threat test', '2026.12.28')", (uid, pgn)).lastrowid
+ids = []
+for n, kind in ((3, 'threat'), (4, 'quiet'), (5, 'threat'), (6, 'skip')):
+    pid = c.execute("INSERT INTO puzzles (user_id, game_id, fen, best_move_uci, best_move_san, reason, drop_cp, move_number, turn, status) "
+                    "VALUES (?, ?, ?, 'd8e7', 'Qe7', 'threat-test', 300, 3, 'black', 'active')", (uid, gid, "${THREAT_FEN}" + str(n))).lastrowid
+    c.execute("INSERT INTO puzzle_threats (puzzle_id, user_id, kind, reason, last_uci, last_san, threat_uci, threat_san, ok_uci, gain_cp, asked) "
+              "VALUES (?, ?, ?, ?, 'f1c4', 'Bc4', ?, ?, ?, 900, 1)", (pid, uid, kind, 'unclear' if kind == 'skip' else None, 'h5f7' if kind == 'threat' else None,
+              'Qxf7#' if kind == 'threat' else None, 'h5f7' if kind == 'threat' else None))
+    ids.append(pid)
+c.commit()
+print(json.dumps(ids))
+`;
+const jumpTo = (page, id) => page.evaluate(id => { idx = puzzles.findIndex(p => p.id === id); loadPuzzle(); }, id);
+// The same path a finished drag takes (onDrop -> attemptMove), then the board redraw.
+const dropMove = (page, a, b) => page.evaluate(([a, b]) => { const r = onDrop(a, b); board.position(game.fen()); return r || null; }, [a, b]);
+const thCard = page => page.locator('#threat-card').innerText();
+
+scenario('threat-check', 'Find the Threat: the question replaces the prompt, a wrong answer shows the threat, the board comes back for normal solving, nothing is scored, it is never asked twice', async page => {
+  const ids = JSON.parse(py(PLANT_THREATS));
+  await signIn(page);
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await puzzleReady(page);
+  check(await page.evaluate(ids => ids.every(id => puzzles.some(p => p.id === id)), ids), 'the planted puzzles are in the queue');
+  const shots = [];
+  // 1. The question.
+  await jumpTo(page, ids[0]);
+  await page.waitForFunction(() => threat, null, { timeout: 5000 }).catch(() => { throw new Fail('a selected puzzle should ask the threat question'); });
+  const q = await thCard(page);
+  check(/Move White/.test(q) && /What is White threatening\?/.test(q) && /White just played Bc4\./.test(q) && /No immediate threat/.test(q), `question text: ${q}`);
+  check(await page.evaluate(() => ['hint-btn', 'cand-btn', 'engine-btn'].every(id => document.getElementById(id).disabled)), 'Hint, Candidates and Engine are off during the question');
+  check(await page.locator('#board .last-move').count() === 2, 'the last move is highlighted');
+  check(await page.evaluate(() => board.orientation()) === 'black', 'the player keeps their side at the bottom');
+  check(await page.locator('#chat-input').getAttribute('placeholder') === 'Your move as White', 'typed input is for the opponent');
+  shots.push(await shot(page, 'threat-question'));
+  // A black piece is not an answer.
+  check(await dropMove(page, 'e8', 'e7') === 'snapback', 'a black piece snaps back');
+  check(/Try a white piece/.test(await thCard(page)), 'tapping a black piece says to try a white one');
+  check(await page.evaluate(() => !!threat), 'the question stays open');
+  // 2. Wrong answers ask again; the third shows the threat.
+  await dropMove(page, 'g1', 'f3');
+  await page.waitForFunction(() => /Try again/.test(document.getElementById('threat-card').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('a wrong answer should ask again'); });
+  check(await page.evaluate(() => !!threat && game.fen() === threat.fen), 'the question stays open on the same practice board');
+  check(!/Qxf7/.test(await thCard(page)), 'nothing is revealed while it asks again');
+  shots.push(await shot(page, 'threat-try-again'));
+  await page.click('#th-none');
+  await page.waitForFunction(() => /One more try/.test(document.getElementById('threat-card').innerText), null, { timeout: 5000 });
+  await dropMove(page, 'd2', 'd3');
+  await page.waitForFunction(() => !threat, null, { timeout: 5000 }).catch(() => { throw new Fail('the third wrong answer should end the question'); });
+  const res = await thCard(page);
+  check(/Not quite\./.test(res) && /The threat was Qxf7#/.test(res), `the third wrong answer shows the threat: ${res}`);
+  const st = await page.evaluate(() => ({ fen: game.fen(), turn: game.turn(), hint: document.getElementById('hint-btn').disabled, att: attempts }));
+  check(st.fen === THREAT_FEN + '3' && st.turn === 'b' && !st.hint && st.att === 0, `the original puzzle comes back for Black: ${JSON.stringify(st)}`);
+  check(await page.locator('#board .threat-flash').count() === 2, 'the threat move flashes on the board');
+  shots.push(await shot(page, 'threat-wrong'));
+  const rows = JSON.parse(py(PY_HEAD + `
+import json
+print(json.dumps([c.execute("SELECT COUNT(*) FROM puzzle_attempts WHERE puzzle_id = ?", (${ids[0]},)).fetchone()[0],
+                  c.execute("SELECT answer, correct FROM puzzle_threats WHERE puzzle_id = ?", (${ids[0]},)).fetchone()]))
+`));
+  check(rows[0] === 0 && rows[1][0] === 'g1f3' && rows[1][1] === 0, `no puzzle attempt, the answer is recorded: ${JSON.stringify(rows)}`);
+  // Normal solving works right away; the result line goes on the first real move.
+  await dropMove(page, 'd8', 'e7');
+  await page.waitForFunction(() => solved, null, { timeout: 5000 }).catch(() => { throw new Fail('the real move should solve the puzzle as usual'); });
+  check(await page.locator('#threat-card').isHidden(), 'the result line clears on the first real move');
+  // 3. Never asked twice.
+  await pickUser(page, env.VERIFY_BATTLE_USER);
+  await puzzleReady(page);
+  // 4. Quiet position: No immediate threat is graded.
+  await jumpTo(page, ids[1]);
+  await page.waitForFunction(() => threat, null, { timeout: 5000 });
+  await page.click('#th-none');
+  await page.waitForFunction(() => !threat, null, { timeout: 5000 });
+  check(/✓ Correct!/.test(await thCard(page)) && /no immediate threat/.test(await thCard(page)), 'a right No immediate threat says Correct');
+  // 5. Pending survives navigation; a typed answer works.
+  await jumpTo(page, ids[2]);
+  await page.waitForFunction(() => threat, null, { timeout: 5000 });
+  await page.click('#next-btn');
+  await jumpTo(page, ids[2]);
+  await page.waitForFunction(() => threat, null, { timeout: 5000 }).catch(() => { throw new Fail('a pending question should come back after navigating away'); });
+  await page.fill('#chat-input', 'Qxf7#');
+  await page.press('#chat-input', 'Enter');
+  await page.waitForFunction(() => !threat, null, { timeout: 5000 });
+  check(/✓ Correct!/.test(await thCard(page)) && /That's the threat: Qxf7#/.test(await thCard(page)), 'typing the threat is right');
+  shots.push(await shot(page, 'threat-correct'));
+  // An unclear position is asked the same way but not graded.
+  await jumpTo(page, ids[3]);
+  await page.waitForFunction(() => threat, null, { timeout: 5000 }).catch(() => { throw new Fail('every eligible puzzle asks, graded or not'); });
+  await page.click('#th-none');
+  await page.waitForFunction(() => !threat, null, { timeout: 5000 });
+  check(/Good look!/.test(await thCard(page)), 'an ungraded answer gets the friendly line');
+  // The answered puzzle never asks again.
+  await jumpTo(page, ids[1]);
+  await page.waitForTimeout(800);
+  check(await page.evaluate(() => !threat), 'an answered puzzle never asks again');
+  return { detail: 'question, black piece refused, wrong answer showed Qxf7# and restored the board, quiet graded, pending kept, typed answer, no repeat', shots };
 });
 
 scenario('team-feed', 'Team cards: all three show Feed this partner while there is food; the one tapped eats and only it gains', async page => {

@@ -115,7 +115,8 @@ def main():
 
     server_env = dict(os.environ, FISCHER_DB=db_copy, FISCHER_PORT=str(port), FISCHER_HOST="127.0.0.1",
                       FISCHER_PASSWORD=password, FISCHER_SECRET_KEY=secrets.token_hex(16), FLASK_DEBUG="false",
-                      FISCHER_PARENT_PIN=parent_pin, FISCHER_LEGENDARY_CHANCE="0")   # no random legendary popups in other scenarios
+                      FISCHER_PARENT_PIN=parent_pin, FISCHER_LEGENDARY_CHANCE="0",   # no random legendary popups in other scenarios
+                      FISCHER_THREAT_WORKER="0")       # threat questions are planted by the scenario that needs them
     with open(log_path, "w") as log:
         server = subprocess.Popen([sys.executable, os.path.join(REPO, "app.py")], cwd=REPO,
                                   env=server_env, stdout=log, stderr=subprocess.STDOUT)
