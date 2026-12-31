@@ -1130,6 +1130,7 @@ def _v2_call(username, fn, pin_required=False, status=200):
     import team
     import treasure
     import battle as battle_mod
+    import lessons as lessons_mod
     user = db.get_user(username)
     if not user:
         return jsonify({"error": "User not found"}), 404
@@ -1143,7 +1144,7 @@ def _v2_call(username, fn, pin_required=False, status=200):
         out = fn(conn, user["id"], body)
         conn.commit()
         return jsonify(out), status
-    except (team.TeamError, treasure.TreasureError, battle_mod.BattleError) as e:
+    except (team.TeamError, treasure.TreasureError, battle_mod.BattleError, lessons_mod.LessonError) as e:
         conn.rollback()
         return jsonify({"error": str(e)}), 400
     finally:
@@ -1264,6 +1265,109 @@ def api_db_user_treasure_equip(username):
             treasure.equip(conn, uid, body.get("key"))
         return treasure.state(conn, uid)
     return _v2_call(username, go)
+
+
+# ---- Watch & Learn (v2.2, see lessons.py). Children only report; every change to the list needs the parent PIN. ----
+
+def _lesson_call(username, fn, pin_required=True, status=200):
+    import lessons
+    import treasure
+
+    def go(conn, uid, body):
+        extra = fn(conn, uid, body, treasure.today(), treasure._iso()) or {}
+        return dict(treasure.state(conn, uid), **extra)
+    return _v2_call(username, go, pin_required=pin_required, status=status)
+
+
+def _lesson_qid(raw):
+    import lessons
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise lessons.LessonError("Pick a lesson.")
+    return raw
+
+
+@app.route("/api/db/users/<username>/treasure/lesson/done", methods=["POST"])
+def api_lesson_done(username):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: (lessons.mark_done(c, uid, day, now), None)[1], pin_required=False)
+
+
+@app.route("/api/db/users/<username>/treasure/lesson/unavailable", methods=["POST"])
+def api_lesson_unavailable(username):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: lessons.report_unavailable(c, uid, day, now), pin_required=False)
+
+
+@app.route("/api/db/users/<username>/lessons/add", methods=["POST"])
+def api_lessons_add(username):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: {"added": lessons.add_links(c, uid, b.get("text"), b.get("approve", True) is not False)},
+                        status=201)
+
+
+@app.route("/api/db/users/<username>/lessons/<int:qid>", methods=["PUT"])
+def api_lessons_edit(username, qid):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: lessons.edit(c, uid, qid, b.get("fields")))
+
+
+@app.route("/api/db/users/<username>/lessons/<int:qid>/status", methods=["POST"])
+def api_lessons_status(username, qid):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: (lessons.set_status(c, uid, qid, b.get("action")), None)[1])
+
+
+@app.route("/api/db/users/<username>/lessons/<int:qid>/move", methods=["POST"])
+def api_lessons_move(username, qid):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: lessons.move(c, uid, qid, b.get("direction")))
+
+
+@app.route("/api/db/users/<username>/lessons/<int:qid>/offer", methods=["POST"])
+def api_lessons_offer(username, qid):
+    import lessons
+
+    def go(c, uid, b, day, now):
+        other = db.get_user(str(b.get("user") or ""))
+        if not other:
+            raise lessons.LessonError("That player was not found.")
+        return {"offered": lessons.offer_to(c, uid, qid, other["id"])}
+    return _lesson_call(username, go)
+
+
+@app.route("/api/db/users/<username>/lessons/withdraw", methods=["POST"])
+def api_lessons_withdraw(username):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: lessons.withdraw(c, uid, day, now))
+
+
+@app.route("/api/db/users/<username>/lessons/reports/<int:rid>/confirm", methods=["POST"])
+def api_lessons_confirm(username, rid):
+    import lessons
+    import treasure
+
+    def go(c, uid, b, day, now):
+        d = lessons.confirm(c, uid, rid, now)
+        return {"earned": treasure.refresh(c, uid, d)}      # a video day's ChessTempo key, even when approved late
+    return _lesson_call(username, go)
+
+
+@app.route("/api/db/users/<username>/lessons/reports/<int:rid>/return", methods=["POST"])
+def api_lessons_return(username, rid):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: lessons.return_report(c, uid, rid, b.get("note"), now))
+
+
+@app.route("/api/db/users/<username>/lessons/import", methods=["POST"])
+def api_lessons_import(username):
+    import lessons
+    return _lesson_call(username, lambda c, uid, b, day, now: {"imported": lessons.import_csv(c, uid, b.get("csv"))})
+
+
+@app.route("/api/db/users/<username>/lessons/export", methods=["POST"])
+def api_lessons_export(username):
+    import lessons
+    return _v2_call(username, lambda c, uid, b: {"csv": lessons.export_csv(c, uid)}, pin_required=True)
 
 
 @app.route("/api/db/users/<username>/combodex", methods=["GET"])

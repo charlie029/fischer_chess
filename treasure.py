@@ -23,7 +23,8 @@ LABELS = {"fischer": "Fischer Chess", "chesscom": "Chess.com", "chesstempo": "Ch
 CT_CATEGORIES = {"tactics": ("Tactics", "Standard problems"), "endgames": ("Endgames", "exercises"),
                  "openings": ("Openings", "repertoire lines")}
 DEFAULT_CFG = {"fischer_n": 3, "tactics_n": 5, "endgames_n": 2, "openings_n": 4,
-               "cats": ["tactics", "endgames", "openings"]}
+               "cats": ["tactics", "endgames", "openings"],
+               "video_days": []}   # weekdays (0 = Monday) where a confirmed Watch & Learn lesson earns the ChessTempo key
 HOME = "seattle"
 MIN_RAPID_SECS = 600          # a game with 10+ minutes on the clock is rapid or classical
 _FMT = "%Y-%m-%d %H:%M:%S"
@@ -97,7 +98,21 @@ def _clean_cfg(raw):
         if not isinstance(cats, list) or not cats or any(c not in CT_CATEGORIES for c in cats):
             raise TreasureError("Turn on at least one ChessTempo category.")
         cfg["cats"] = [c for c in CT_CATEGORIES if c in cats]
+    if "video_days" in raw:
+        vd = raw["video_days"]
+        if not isinstance(vd, list) or any(isinstance(d, bool) or not isinstance(d, int) or not 0 <= d <= 6 for d in vd):
+            raise TreasureError("Pick video days from Monday to Sunday.")
+        cfg["video_days"] = sorted(set(vd))
     return cfg
+
+
+def video_day(conn, user_id, day, cfg, subs):
+    """Does a Watch & Learn lesson stand in for the ChessTempo key on this day? Only on a chosen weekday,
+    when a lesson is assigned, and when a parent hasn't already replaced ChessTempo with puzzles."""
+    import lessons
+    if "chesstempo" in subs or datetime.fromisoformat(day).weekday() not in cfg.get("video_days", []):
+        return False
+    return lessons.has_lesson(conn, user_id, day)
 
 
 def get_config(conn, user_id):
@@ -206,6 +221,8 @@ def submit_claim(conn, user_id, platform, payload, now=None):
     if platform == "chesscom":
         clean = {"played": True}          # no link: a parent checks with the player, then taps Approve
     else:
+        if video_day(conn, user_id, day, day_row["cfg"], day_row["subs"]):
+            raise TreasureError("Today the ChessTempo key comes from today's video.")
         cats = payload.get("categories")
         if not isinstance(cats, list) or not cats or any(c not in day_row["cfg"]["cats"] for c in cats):
             raise TreasureError("Tick the ChessTempo categories you finished.")
@@ -313,6 +330,10 @@ def refresh(conn, user_id, day, now=None):
             fp = fischer_progress(conn, user_id, day, cfg, subs)
             need = cfg["fischer_n"] * (2 + subs.index(platform))
             if fp["distinct"] >= need and _earn(conn, user_id, day, platform, loc_now, "substitute", now):
+                new.append(platform)
+        elif platform == "chesstempo" and video_day(conn, user_id, day, cfg, subs):
+            import lessons                        # a video day: the confirmed lesson earns the key
+            if lessons.confirmed_on(conn, user_id, day) and _earn(conn, user_id, day, platform, loc_now, "video", now):
                 new.append(platform)
         elif platform == "chesscom":
             if chesscom_games(conn, user_id, day):
@@ -436,6 +457,18 @@ def _request_view(conn, user_id, day, cfg, subs, platform, team_names, have_key)
         auto = bool(chesscom_games(conn, user_id, day))
         out.update(title="Play one game", have=1 if have_key else 0, need=1, auto=auto,
                    text="Finish one rapid or classical game on Chess.com. A win, draw or loss counts.")
+    elif video_day(conn, user_id, day, cfg, subs):
+        import lessons
+        lv = lessons.today_view(conn, user_id, day) or {}
+        out.update(title="Watch today's video", have=1 if have_key else 0, need=1, video=True,
+                   text=f"Today the ChessTempo key comes from Watch & Learn: watch “{lv.get('name', 'today’s lesson')}” "
+                        "and tap I'm done. A parent confirms it.")
+        out["summary"] = f"{out['title']} \u00b7 {out['have']}/{out['need']}"
+        st = lv.get("status")
+        out["status"] = "confirmed" if have_key else "waiting" if st == "pending" else "needs_review" if st == "returned" else "in_progress"
+        out["note"] = lv.get("note") if st == "returned" else None
+        out["claim"] = None
+        return out
     else:
         done = _ct_confirmed(conn, user_id, day)
         waiting = {c2 for c in pending for c2 in c["payload"].get("categories", [])}
@@ -461,10 +494,14 @@ def state(conn, user_id, now=None):
     """Everything the World Tour needs for today's treasure."""
     from team import slot_ids
     from pokedex import NAMES
+    import lessons
     day = today(now)
     ensure_day(conn, user_id, day, now)
+    lessons.ensure_day(conn, user_id, day, _iso(now))     # today's Watch & Learn lesson, picked once
     # Settle today and any older day that has a report, so a late approval or fresh work shows up.
-    for d in {day} | {r[0] for r in conn.execute("SELECT DISTINCT day FROM treasure_claims WHERE user_id = ?", (user_id,))}:
+    for d in {day} | {r[0] for r in conn.execute("SELECT DISTINCT day FROM treasure_claims WHERE user_id = ? UNION "
+                                                 "SELECT DISTINCT day FROM lesson_days WHERE user_id = ? AND status IN "
+                                                 "('pending', 'confirmed')", (user_id, user_id))}:
         refresh(conn, user_id, d, now)
     row = ensure_day(conn, user_id, day, now)
     cfg, subs = row["cfg"], row["subs"]
@@ -493,6 +530,8 @@ def state(conn, user_id, now=None):
                       "preview": CATEGORY_NAMES[preview_category(user_id, day)]},
             "ready": ready, "items": items, "wearing": wearing(conn, user_id), "journal": journal,
             "config": get_config(conn, user_id), "today_config": cfg, "pending": pending_claims(conn, user_id),
+            "lesson": lessons.today_view(conn, user_id, day, _iso(now)), "video_day": video_day(conn, user_id, day, cfg, subs),
+            "lesson_pending": lessons.pending(conn, user_id), "lessons": lessons.parent_view(conn, user_id, day),
             "team": team_names,
             "mates": [{"slot": m["slot"], "name": m["name"], "image": m["image"], "animated": f"/static/pokedex/anim/{m['id']}.gif"}
                       for m in __import__("team").members(conn, user_id)]}
