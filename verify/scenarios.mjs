@@ -1342,6 +1342,57 @@ c.commit()
   return { detail: 'Seattle skyline: animated banner on the main page, artwork in the keepsake list, still with reduced motion', shots };
 });
 
+scenario('treasure-trail', 'Attack trail keepsake: its swatch is a picture with a description, and only the partner\'s own attack draws it', async page => {
+  py(RESET_V2);
+  const user = env.VERIFY_BATTLE_USER;
+  py(PY_HEAD + `
+c.execute("INSERT INTO treasure_items (user_id, key, kind, name, earned_at, day, location) VALUES (?, 'trail:bubbles', 'trail', 'Bubble trail', 'x', 'd', 'seattle')", (uid,))
+c.execute("INSERT INTO treasure_equipped (user_id, kind, key) VALUES (?, 'trail', 'trail:bubbles')", (uid,))
+c.commit()
+`);
+  await signIn(page);
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('.tr-item .tr-sw.trail svg.trail-art', { timeout: 15000 }).catch(() => { throw new Fail('the keepsake list should draw the bubble trail picture'); });
+  const desc = await page.locator('.tr-item .tr-desc').first().innerText();
+  check(/battles/i.test(desc) && /bubbles/i.test(desc), `the bubble trail should say what it does, got: ${desc}`);
+  await page.locator('.tr-items').scrollIntoViewIfNeeded();
+  const shots = [await shot(page, 'trail-keepsakes')];
+  await page.goto(BASE);
+  await pickUser(page, user);
+  await page.waitForFunction(() => typeof TEAM !== 'undefined' && TEAM && TEAM.wearing && TEAM.wearing.trail, null, { timeout: 15000 })
+    .catch(() => { throw new Fail('the main page should know the equipped trail'); });
+  const res = await page.evaluate(async () => {
+    const arena = document.createElement('div');
+    arena.className = 'bta'; arena.style.cssText = 'position:fixed;left:20px;top:20px;width:700px;height:250px;z-index:9999';
+    document.body.appendChild(arena);
+    const A = { x: 140, y: 170 }, B = { x: 540, y: 90 };
+    const fire = trail => new Promise(r => btaFx(arena, 'w', A, B, false, r, trail ? { trail: true } : {}));
+    const p = fire(false); await new Promise(r => setTimeout(r, 120));
+    const foe = arena.querySelectorAll('.bta-trail').length; await p;
+    const q = fire(true); await new Promise(r => setTimeout(r, 250));
+    const mine = arena.querySelectorAll('.bta-trail').length;
+    const c = arena.querySelector('.bta-trail');
+    const drawn = c ? Array.from(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).some((v, i) => i % 4 === 3 && v > 0) : false;
+    await q; await new Promise(r => setTimeout(r, 1800));
+    const left = arena.querySelectorAll('.bta-trail').length;
+    arena.remove();
+    return { foe, mine, drawn, left };
+  });
+  check(res.foe === 0, 'an attack without the trail flag (the opponent\'s) must not draw the trail');
+  check(res.mine === 1 && res.drawn, `the partner's attack should draw the bubble trail: ${JSON.stringify(res)}`);
+  check(res.left === 0, `the trail must clean up after itself: ${res.left} left`);
+  await page.evaluate(async () => {   // a frame mid-attack, for the screenshot
+    const arena = document.createElement('div');
+    arena.className = 'bta'; arena.id = 'trail-shot'; arena.style.cssText = 'position:fixed;left:20px;top:20px;width:700px;height:250px;z-index:9999;background:#1a1d29';
+    document.body.appendChild(arena);
+    btaFx(arena, 'w', { x: 140, y: 170 }, { x: 540, y: 90 }, false, () => {}, { trail: true });
+    await new Promise(r => setTimeout(r, 420));
+  });
+  shots.push(await shot(page, 'trail-attack'));
+  await page.evaluate(() => document.getElementById('trail-shot').remove());
+  return { detail: 'bubble trail: picture and description in the keepsake list, drawn behind the partner\'s attack only, cleaned up', shots };
+});
+
 if (process.argv.includes('--list')) {
   for (const [name, s] of Object.entries(scenarios)) console.log(`${name.padEnd(18)} ${s.desc}`);
   process.exit(0);

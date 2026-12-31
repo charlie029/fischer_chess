@@ -25,7 +25,7 @@ function teamComboFx(arena, b, combo, B, done) {
   });
   let landed = 0;
   const land = need => () => { if (++landed < need) return; teamFinisher(arena, B, combo, team, W, H); setTimeout(done, 1000); };
-  const fire = (i, from, delay, cb) => setTimeout(() => btaFx(arena, team[i].type, from, B, true, cb, {quiet: true}), delay);
+  const fire = (i, from, delay, cb) => setTimeout(() => btaFx(arena, team[i].type, from, B, true, cb, {quiet: true, trail: i === 0}), delay);
   if (style === 'volley') {
     const cb = land(n);
     mem.forEach((i, k) => fire(i, centre(i), 120 + k * 300, cb));
@@ -47,8 +47,8 @@ function teamComboFx(arena, b, combo, B, done) {
   } else {                                // relay: the move is handed along the line, the last one strikes
     const cb = land(1);
     const hop = k => {
-      if (k >= n - 1) { btaFx(arena, team[mem[k]].type, centre(mem[k]), B, true, cb, {quiet: true}); return; }
-      btaFx(arena, team[mem[k]].type, centre(mem[k]), centre(mem[k + 1]), false, () => hop(k + 1), {quiet: true});
+      if (k >= n - 1) { btaFx(arena, team[mem[k]].type, centre(mem[k]), B, true, cb, {quiet: true, trail: mem[k] === 0}); return; }
+      btaFx(arena, team[mem[k]].type, centre(mem[k]), centre(mem[k + 1]), false, () => hop(k + 1), {quiet: true, trail: mem[k] === 0});
     };
     setTimeout(() => hop(0), 150);
   }

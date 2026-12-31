@@ -686,6 +686,7 @@
 <script src="/static/skylines.js"></script>
 <script src="/static/team.js"></script>
 <script src="/static/teamfx.js"></script>
+<script src="/static/trails.js"></script>
 <script>
 let puzzles = [], idx = 0, game = null, solved = false;
 let moveHistory = [], redoStack = [];
@@ -2173,6 +2174,7 @@ const btaTypeOf = id => BTA_TYPES[id - 1] || 'n';
 // Play the move for `type` from point A to point B (arena pixels); crit makes it bigger. done() runs
 // when it lands. Everything it adds to the arena removes itself.
 function btaFx(arena, type, A, B, crit, done, opts = {}) {
+  if (opts.trail && window.Trails) Trails.fx(arena, A, B);   // the player's own partner wears its attack trail
   const live = [], dx = B.x - A.x, dy = B.y - A.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx) * 180 / Math.PI;
   const k = crit ? 1.5 : 1;
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -2344,7 +2346,7 @@ function playBattleHit(b, done) {
     const from = {x: ar.left - r.left + ar.width / 2, y: ar.top - r.top + ar.height / 2};
     const off = btaSpotlight(arena);
     if (mine && last.combo && typeof teamComboFx === 'function') teamComboFx(arena, b, last.combo, spot(), () => { impact(); setTimeout(off, 700); });   // everyone attacks, in the arena
-    else btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); });
+    else btaFx(arena, btaTypeOf((mine ? b.me : b.foe).id), from, spot(), last.kind === 'crit', () => { impact(); setTimeout(off, 700); }, {trail: mine});
   }, 170);
 }
 

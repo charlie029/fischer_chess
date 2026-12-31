@@ -294,6 +294,25 @@ class TreasureTest(Base):
         treasure.unequip(self.conn, self.uid, "aura")
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM treasure_items").fetchone()[0], 1)
 
+    def test_every_attack_trail_says_what_it_does(self):
+        trails = [c for c in treasure.catalog() if c["kind"] == "trail"]
+        self.assertEqual(len(trails), 5)
+        for t in trails:
+            self.assertIn("battles", t.get("desc", ""), t["key"])
+        self.conn.execute("INSERT INTO treasure_items (user_id, key, kind, name, earned_at, day, location) "
+                          "VALUES (?, 'trail:bubbles', 'trail', 'Bubble trail', 'x', 'd', 'seattle')", (self.uid,))
+        treasure.equip(self.conn, self.uid, "trail:bubbles")
+        self.assertIn("bubbles", treasure.wearing(self.conn, self.uid)["trail"]["desc"])
+        self.assertIn("bubbles", self.state()["items"][0]["desc"])
+
+    def test_a_chest_opened_before_descriptions_still_shows_one(self):
+        self.finish_day()
+        day = treasure.today(NOON)
+        self.conn.execute("UPDATE treasure_chests SET opened_at = 'x', reward = ? WHERE user_id = ? AND day = ?",
+                          ('{"key": "trail:bubbles", "kind": "trail", "name": "Bubble trail"}', self.uid, day))
+        self.assertIn("bubbles", self.state()["chest"]["reward"]["desc"])
+        self.assertIn("bubbles", treasure.open_chest(self.conn, self.uid, day, NOON)["reward"]["desc"])
+
     def test_new_player_with_one_partner_can_finish(self):                      # A7
         self.assertEqual(sum(1 for v in team.slot_ids(self.conn, self.uid).values() if v), 1)
         self.finish_day()

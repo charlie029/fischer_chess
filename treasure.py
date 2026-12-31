@@ -342,8 +342,11 @@ def key_count(conn, user_id, day):
 
 AURAS = [("ember", "Ember glow", "#ff7a1a"), ("tide", "Tide shimmer", "#38b6ff"), ("leaf", "Leaf wisp", "#59d67a"),
          ("spark", "Spark halo", "#ffd93b"), ("mist", "Mist veil", "#c9a7ff"), ("star", "Starlight", "#ffffff")]
-TRAILS = [("comet", "Comet trail"), ("petals", "Petal trail"), ("bubbles", "Bubble trail"),
-          ("sparks", "Spark trail"), ("stardust", "Stardust trail")]
+TRAILS = [("comet", "Comet trail", "In battles, your partner's attacks leave a glowing comet tail."),
+          ("petals", "Petal trail", "In battles, your partner's attacks scatter flower petals that drift down."),
+          ("bubbles", "Bubble trail", "In battles, your partner's attacks leave bubbles that float up and pop."),
+          ("sparks", "Spark trail", "In battles, your partner's attacks throw off bright sparks."),
+          ("stardust", "Stardust trail", "In battles, your partner's attacks leave twinkling stardust.")]
 CATEGORIES = ("background", "aura", "trail")
 CATEGORY_NAMES = {"background": "City background", "aura": "Partner aura", "trail": "Attack trail"}
 
@@ -357,12 +360,18 @@ def catalog():
     out = [{"key": f"bg:{k}", "kind": "background", "name": f"{p['name']} skyline", "city": p["name"], "hue": _hue(k)}
            for k, p in places().items()]
     out += [{"key": f"aura:{k}", "kind": "aura", "name": n, "color": c} for k, n, c in AURAS]
-    out += [{"key": f"trail:{k}", "kind": "trail", "name": n} for k, n in TRAILS]
+    out += [{"key": f"trail:{k}", "kind": "trail", "name": n, "desc": d} for k, n, d in TRAILS]
     return out
 
 
 def preview_category(user_id, day):
     return random.Random(f"cat:{user_id}:{day}").choice(CATEGORIES)
+
+
+def _fresh(item):
+    """A stored reward with today's catalog fields (a description added later reaches old chests too)."""
+    cur = next((i for i in catalog() if i["key"] == item.get("key")), None)
+    return dict(item, **cur) if cur else item
 
 
 def _pick_reward(conn, user_id, day, loc):
@@ -386,7 +395,7 @@ def open_chest(conn, user_id, day, now=None):
     if not chest:
         raise TreasureError("This chest is still locked. Earn all three keys first.")
     if chest["opened_at"]:
-        return {"reward": json.loads(chest["reward"]) if chest["reward"] else None, "again": True, "day": day}
+        return {"reward": _fresh(json.loads(chest["reward"])) if chest["reward"] else None, "again": True, "day": day}
     reward = _pick_reward(conn, user_id, day, chest["location"])
     from team import members
     names = [m["name"] for m in members(conn, user_id)]
@@ -481,7 +490,7 @@ def state(conn, user_id, now=None):
                                    "ORDER BY day", (user_id, day))]
     chest_state = "opened" if chest and chest["opened_at"] else "unlocked" if chest else "locked" if count == 2 else "none"
     cat = {i["key"]: i for i in catalog()}
-    items = [dict(r, **{k: v for k, v in cat.get(r["key"], {}).items() if k in ("hue", "color", "city")})
+    items = [dict(r, **{k: v for k, v in cat.get(r["key"], {}).items() if k in ("hue", "color", "city", "desc")})
              for r in conn.execute("SELECT key, kind, name, earned_at, day, location FROM treasure_items WHERE user_id = ? ORDER BY earned_at", (user_id,))]
     journal = [{"day": r["day"], "city": pl.get(r["location"], pl[HOME])["name"], "team": json.loads(r["team"] or "[]"),
                 "reward": json.loads(r["reward"]) if r["reward"] else None}
@@ -489,7 +498,7 @@ def state(conn, user_id, now=None):
                                      "ORDER BY day DESC LIMIT 60", (user_id,))]
     return {"day": day, "location": dict(pl[loc]), "places": list(pl.values()), "keys": count, "requests": reqs,
             "chest": {"state": chest_state, "city": pl.get(chest["location"], pl[loc])["name"] if chest else None,
-                      "reward": json.loads(chest["reward"]) if chest and chest["reward"] else None,
+                      "reward": _fresh(json.loads(chest["reward"])) if chest and chest["reward"] else None,
                       "preview": CATEGORY_NAMES[preview_category(user_id, day)]},
             "ready": ready, "items": items, "wearing": wearing(conn, user_id), "journal": journal,
             "config": get_config(conn, user_id), "today_config": cfg, "pending": pending_claims(conn, user_id),
