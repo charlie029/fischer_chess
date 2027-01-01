@@ -1,4 +1,4 @@
-"""Watch & Learn (v2.2): one optional chess video per training day on the Daily Treasure page.
+"""Watch & Learn (v2.3): one optional chess video per training day on the Daily Treasure page.
 
 A parent pastes YouTube links; each becomes a lesson in a shared catalog and a row in that player's queue.
 The first approved, unwatched lesson is picked the first time a player opens a training day and kept for

@@ -8,7 +8,6 @@ const TYPE_COLORS = {g: '#59d67a', f: '#ff7a1a', w: '#38b6ff', b: '#a8c93a', n: 
                      c: '#ff7fb5', r: '#b9a66a', h: '#8a6fd6', i: '#9be7f0', k: '#e0603a', x: '#6a7bff'};
 const TYPE_EMOJI = {g: '🍃', f: '🔥', w: '💧', b: '🐛', n: '⭐', p: '☠️', e: '⚡', d: '⛰️', c: '🔮', r: '🪨', h: '👻', i: '❄️', k: '🥊', x: '🐉'};
 const KEY_TEXT = {confirmed: '✓ Key earned', waiting: '⏳ Waiting for parent', needs_review: '! Needs review', in_progress: '○ Key to earn'};
-const TRAIL_PARTS = {comet: '☄️', petals: '🌸', bubbles: '🫧', sparks: '✨', stardust: '⭐'};
 const teamEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const teamCalm = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const teamApi = path => `/api/db/users/${encodeURIComponent(activeProfile)}${path}`;

@@ -46,8 +46,11 @@
 
 .tr-sw.bg .skyline { position: absolute; inset: 0; }
 .tr-sw.bg span { position: relative; z-index: 1; background: #1b1030cc; border-radius: 6px; padding: 2px 8px; }
+.tr-sw.trail .trail-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tr-sw.trail span { position: relative; z-index: 1; background: #1b1030cc; border-radius: 6px; padding: 2px 8px; }
+.tr-desc { margin: 0; }
 
-/* ---- Watch & Learn (v2.2) ---- */
+/* ---- Watch & Learn (v2.3) ---- */
 .wl-card { border: 1px solid #3a4260; }
 .wl-lab { font-size: .72em; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: #8fb8ff; }
 .wl-tag { color: #f5b83d; }

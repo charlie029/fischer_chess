@@ -1267,7 +1267,7 @@ def api_db_user_treasure_equip(username):
     return _v2_call(username, go)
 
 
-# ---- Watch & Learn (v2.2, see lessons.py). Children only report; every change to the list needs the parent PIN. ----
+# ---- Watch & Learn (v2.3, see lessons.py). Children only report; every change to the list needs the parent PIN. ----
 
 def _lesson_call(username, fn, pin_required=True, status=200):
     import lessons

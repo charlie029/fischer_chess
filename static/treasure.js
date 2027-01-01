@@ -200,7 +200,7 @@
     if (c.state === 'locked') h += `<div class="tr-status waiting">\u{1f512} Locked \u00b7 1 key left</div><div class="p-hint">Keepsake: ${esc(c.preview)}.</div>`;
     if (c.state === 'unlocked') h += `<div class="tr-status confirmed">\u2713 All three partners are here</div><button class="btn" data-open="${esc(T.day)}">Open chest</button>`;
     if (c.state === 'opened') {
-      h += '<div class="tr-status confirmed">\u2713 Collected</div>' + (c.reward ? swatch(c.reward) + equipBtn(c.reward) : '<div class="p-hint">You own every keepsake. This visit is in your travel journal.</div>');
+      h += '<div class="tr-status confirmed">\u2713 Collected</div>' + (c.reward ? swatch(c.reward) + descOf(c.reward) + equipBtn(c.reward) : '<div class="p-hint">You own every keepsake. This visit is in your travel journal.</div>');
     }
     return h + '</div>';
   }
@@ -209,8 +209,10 @@
     const s = big ? ' big' : '';
     if (item.kind === 'background') return `<div class="tr-sw bg${s}" style="--h:${item.hue}" role="img" aria-label="${esc(item.name)}">${window.Skyline ? Skyline.svg(item.key, {label: item.name}) : ''}<span>${esc(item.name)}</span></div>`;
     if (item.kind === 'aura') return `<div class="tr-sw aura${s}" style="--c:${esc(item.color)}" role="img" aria-label="${esc(item.name)}"><span>${esc(item.name)}</span></div>`;
-    return `<div class="tr-sw trail${s}" role="img" aria-label="${esc(item.name)}"><span>${esc(item.name)}</span></div>`;
+    return `<div class="tr-sw trail${s}" role="img" aria-label="${esc(item.name)}">${window.Trails ? Trails.svg(item.key) : ''}<span>${esc(item.name)}</span></div>`;
   }
+  // What a keepsake does, under its swatch (attack trails only show up in battles, so they need saying).
+  const descOf = item => item.desc ? `<div class="p-hint tr-desc">${esc(item.desc)}</div>` : '';
   const wornKey = kind => T.wearing[kind] && T.wearing[kind].key;
   function equipBtn(item) {
     const worn = wornKey(item.kind) === item.key;
@@ -220,7 +222,7 @@
   function keepsakes() {
     if (!T.items.length) return '';
     return '<div class="p-card"><b>Your keepsakes</b><div class="p-hint">Equip them from here. They are never used up.</div><div class="tr-items">' +
-      T.items.map(item => `<div class="tr-item">${swatch(item)}${equipBtn(item)}</div>`).join('') + '</div></div>';
+      T.items.map(item => `<div class="tr-item">${swatch(item)}${descOf(item)}${equipBtn(item)}</div>`).join('') + '</div></div>';
   }
 
   function parentBox() {
@@ -460,7 +462,7 @@
     T = d; M().redraw();
     const o = d.opened, rw = o && o.reward;
     M().open(`<div class="m-eyebrow">Treasure chest</div><h2>${rw ? 'You found ' + esc(rw.name) + '!' : 'Chest opened'}</h2>` +
-      (rw ? swatch(rw, true) + '<div class="m-sub">A keepsake for you. Equip it any time from the map or the team page.</div>'
+      (rw ? swatch(rw, true) + descOf(rw) + '<div class="m-sub">A keepsake for you. Equip it any time from the map or the team page.</div>'
           : '<div class="m-sub">You already own every keepsake. This visit is saved in your travel journal.</div>') +
       '<button class="btn" id="tour-modal-close">Great!</button>');
   }
