@@ -461,6 +461,8 @@ def init_db():
     conn.execute("CREATE INDEX IF NOT EXISTS idx_analysis_category ON game_analyses(loss_category)")
     import threats   # Find the Threat (v2.1)
     threats.init(conn)
+    import lessons   # Watch & Learn (v2.3)
+    lessons.init(conn)
 
     conn.commit()
     conn.close()

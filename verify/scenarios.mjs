@@ -1219,6 +1219,97 @@ c.commit()
   return { detail: 'Feed on all 3 cards; the Chess.com teammate ate and gained +5, the others did not', shots };
 });
 
+// ---- v2.3: Watch & Learn ----
+const RESET_LESSONS = RESET_V2 + `
+c.execute("DELETE FROM lesson_days WHERE user_id = ?", (uid,))
+c.execute("DELETE FROM lesson_queue WHERE user_id = ?", (uid,))
+c.execute("DELETE FROM lessons WHERE id NOT IN (SELECT lesson_id FROM lesson_queue)")
+c.commit()
+`;
+
+scenario('watch-learn', 'Watch & Learn: the parent loads the starter list and approves it, the first lesson plays inside the card, I\'m done waits for the PIN, a video day earns the ChessTempo key, a pasted link without a title stays a draft', async page => {
+  py(RESET_LESSONS);
+  const user = env.VERIFY_BATTLE_USER;
+  await signIn(page);
+  await pickUser(page, user);
+  await page.goto(`${BASE}/tour/${user}`);
+  await page.waitForSelector('.tr-req', { timeout: 15000 });
+  const shots = [];
+  check(await page.locator('#tr-lesson').count() === 0, 'with no lessons there is no video card');
+  const openParents = () => page.evaluate(() => { document.querySelector('.tr-parent').open = true; const v = document.querySelector('.wl-videos'); if (v) v.open = true; });
+  page.on('dialog', d => d.accept());
+  // The parent loads the six starter lessons: drafts, so the child still sees nothing.
+  await openParents();
+  await page.fill('#tr-pin', env.VERIFY_PIN);
+  await page.click('#wl-starter');
+  await page.waitForFunction(() => /Imported 6 as drafts/.test(document.querySelector('.wl-videos').innerText), null, { timeout: 8000 })
+    .catch(() => { throw new Fail('the starter list should import six drafts'); });
+  check(await page.locator('#tr-lesson').count() === 0, 'drafts are never shown to the child');
+  await page.click('#wl-starter');                                       // a second import adds nothing
+  await page.waitForFunction(() => /Imported 0 as drafts · 6 already in the list/.test(document.querySelector('.wl-videos').innerText), null, { timeout: 8000 })
+    .catch(() => { throw new Fail('importing again should not duplicate'); });
+  shots.push(await shot(page, 'wl-parent-drafts'));
+  for (let i = 0; i < 6; i++) {
+    await openParents();
+    await page.locator('[data-la="approve"]').first().click();
+    await page.waitForFunction(n => document.querySelectorAll('[data-la="approve"]').length === n, 5 - i, { timeout: 5000 });
+  }
+  // Today's video day: the lesson stands in for ChessTempo (set on today's frozen targets, as tomorrow's would be).
+  py(PY_HEAD + `
+import json, datetime
+from zoneinfo import ZoneInfo
+day = datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date()
+row = c.execute("SELECT cfg FROM treasure_days WHERE user_id = ? AND day = ?", (uid, day.isoformat())).fetchone()
+cfg = json.loads(row[0]); cfg["video_days"] = [day.weekday()]
+c.execute("UPDATE treasure_days SET cfg = ? WHERE user_id = ? AND day = ?", (json.dumps(cfg), uid, day.isoformat()))
+c.commit()
+`);
+  await page.reload();
+  await page.waitForSelector('#tr-lesson', { timeout: 10000 }).catch(() => { throw new Fail('an approved lesson should show today'); });
+  let card = await page.locator('#tr-lesson').innerText();
+  check(/Mind Reader/.test(card) && /earns the chesstempo key today/i.test(card), `the first lesson, tagged as a video day: ${card}`);
+  check(/Watch today's video/.test(await page.locator('#tr-chesstempo').innerText()), 'the ChessTempo key points at the video');
+  check(await page.locator('#tr-chesstempo [data-cat]').count() === 0, 'no ChessTempo categories on a video day');
+  shots.push(await shot(page, 'wl-card'));
+  // It plays inside the card, from YouTube's no-cookie player.
+  await page.click('[data-wl="watch"]');
+  const src = await page.locator('#tr-lesson iframe').getAttribute('src');
+  check(src.startsWith('https://www.youtube-nocookie.com/embed/A1lREB7zVkY'), `the player is embedded: ${src}`);
+  shots.push(await shot(page, 'wl-playing'));
+  await page.click('[data-wl="done"]');
+  await page.waitForFunction(() => /Waiting for parent/.test(document.getElementById('tr-lesson').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail("I'm done should wait for a parent"); });
+  check(!/✓ Confirmed/.test(await page.locator('#tr-chesstempo').innerText()), "I'm done alone is not a key");
+  // The parent confirms with the PIN: watched, and today's ChessTempo key.
+  await openParents();
+  await page.fill('#tr-pin', env.VERIFY_PIN);
+  await page.locator('[data-wlc]').first().click();
+  await page.waitForFunction(() => /Watched\. Nice learning!/.test(document.getElementById('tr-lesson').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('a confirmed lesson shows as watched'); });
+  check(/Confirmed/.test(await page.locator('#tr-chesstempo').innerText()), 'the video day earns the ChessTempo key');
+  const rows = JSON.parse(py(PY_HEAD + `
+import json
+print(json.dumps([c.execute("SELECT COUNT(*) FROM lesson_queue WHERE user_id = ? AND status = 'watched'", (uid,)).fetchone()[0],
+                  c.execute("SELECT via FROM treasure_keys WHERE user_id = ? AND platform = 'chesstempo'", (uid,)).fetchone()[0]]))
+`));
+  check(rows[0] === 1 && rows[1] === 'video', `one watched lesson, key earned by the video: ${JSON.stringify(rows)}`);
+  shots.push(await shot(page, 'wl-confirmed'));
+  // A pasted link with no title from YouTube (lookups are off here) waits as a draft.
+  await openParents();
+  await page.fill('#tr-pin', env.VERIFY_PIN);
+  await page.fill('#wl-paste', 'https://youtu.be/dQw4w9WgXcQ?si=share');
+  await page.click('#wl-add');
+  await page.waitForFunction(() => /Saved as a draft\. Give it a name/.test(document.querySelector('.wl-videos').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('a link with no title should wait as a draft'); });
+  await openParents();
+  await page.fill('#wl-paste', 'https://vimeo.com/123');
+  await page.click('#wl-add');
+  await page.waitForFunction(() => /Only YouTube video links/.test(document.querySelector('.wl-videos').innerText), null, { timeout: 5000 })
+    .catch(() => { throw new Fail('another site is refused with a reason'); });
+  shots.push(await shot(page, 'wl-parent-paste'));
+  return { detail: 'starter 6 drafts (repeat adds 0), approved, Mind Reader embedded, I\'m done waited, PIN confirm watched + ChessTempo key via video, untitled link kept as draft, Vimeo refused', shots };
+});
+
 scenario('treasure-day', 'Daily treasure: map pins, a Chess.com report waits for the parent PIN, approval earns the key, three keys open one chest with a cosmetic (no Pokémon)', async page => {
   py(RESET_V2);
   const user = env.VERIFY_BATTLE_USER;

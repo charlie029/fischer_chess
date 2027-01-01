@@ -95,6 +95,7 @@
           `<div class="p-row"><span>${esc(r.day)} \u00b7 ${esc(r.city)}</span><button class="btn small" data-open="${esc(r.day)}">Open chest</button></div>`).join('') + '</div>';
       }
       h += T.requests.map(requestCard).join('');
+      h += lessonCard();
       h += chestCard();
       h += keepsakes();
       h += parentBox();
@@ -173,6 +174,8 @@
               <div class="p-hint">Opens your puzzles in the training tab and leaves this map where it is.</div>`;
     }
     if (r.substitute) return '';
+    if (r.video) return r.status === 'waiting' ? '<div class="p-hint">\u23f3 A parent will confirm the video.</div>'
+                                             : '<a class="btn small" href="#tr-lesson">Go to today\'s video</a>';
     if (r.platform === 'chesscom') {
       if (r.status === 'waiting') return `<div class="p-hint">\u23f3 A parent will check that you played.</div>`;
       return `<a class="btn small ghost" href="https://www.chess.com/play/online" target="_blank" rel="noopener noreferrer">Play on Chess.com</a>
@@ -223,15 +226,17 @@
   }
 
   function parentBox() {
-    const p = T.pending, c = T.config;
-    let h = '<details class="p-card tr-parent"' + (p.length ? ' open' : '') + '><summary><b>\u{1f46a} Parents</b>' + (p.length ? ` \u00b7 ${p.length} waiting` : '') + '</summary>';
+    const p = T.pending, c = T.config, lp = T.lesson_pending || [];
+    const waiting = p.length + lp.length;
+    let h = '<details class="p-card tr-parent"' + (waiting || editQid || addMsg ? ' open' : '') + '><summary><b>\u{1f46a} Parents</b>' + (waiting ? ` \u00b7 ${waiting} waiting` : '') + '</summary>';
     h += '<label class="tr-lab" for="tr-pin">Parent PIN</label><input id="tr-pin" class="tr-in" type="password" inputmode="numeric" autocomplete="off" maxlength="12" value="' + esc(pinKey) + '">';
+    h += lessonPending();
     if (p.length) {
       h += p.map(x => `<div class="p-row tr-pend"><span><b>${esc(x.label)}</b> \u00b7 ${esc(x.day)}<br><small>${x.platform === 'chesscom'
         ? 'played a game' : esc((x.payload.categories || []).join(', '))}</small></span>
         <span><input type="checkbox" data-sel="${x.id}" checked aria-label="Approve ${esc(x.label)} ${esc(x.day)}"> <button class="btn small ghost" data-return="${x.id}">Send back</button></span></div>`).join('');
       h += '<button class="btn small" id="tr-approve">Approve selected</button>';
-    } else h += '<div class="p-hint">Nothing is waiting for you.</div>';
+    } else if (!lp.length) h += '<div class="p-hint">Nothing is waiting for you.</div>';
     h += '<div class="p-hint" style="margin-top:12px"><b>Replace a key</b> (a site is unavailable): solve more different puzzles instead.</div>';
     h += ['chesscom', 'chesstempo'].map(pl => `<button class="btn small ghost" data-sub="${pl}">Replace ${esc(({chesscom: 'Chess.com', chesstempo: 'ChessTempo'})[pl])} today</button>`).join(' ');
     h += `<div class="p-hint" style="margin-top:12px"><b>Targets for the next training day</b></div>
@@ -239,7 +244,11 @@
       <label><input type="checkbox" id="cf-t" ${c.cats.includes('tactics') ? 'checked' : ''}> Tactics <input class="tr-in s" id="cf-tn" type="number" min="1" max="20" value="${c.tactics_n}"></label>
       <label><input type="checkbox" id="cf-e" ${c.cats.includes('endgames') ? 'checked' : ''}> Endgames <input class="tr-in s" id="cf-en" type="number" min="1" max="20" value="${c.endgames_n}"></label>
       <label><input type="checkbox" id="cf-o" ${c.cats.includes('openings') ? 'checked' : ''}> Openings <input class="tr-in s" id="cf-on" type="number" min="1" max="20" value="${c.openings_n}"></label>
+      <div class="wl-days" role="group" aria-label="Video instead of ChessTempo on"><span>Video instead of ChessTempo on</span><div>` +
+        DAYS.map((d, i) => `<button type="button" class="wl-day${(c.video_days || []).includes(i) ? ' on' : ''}" data-vd="${i}" aria-pressed="${(c.video_days || []).includes(i)}">${d}</button>`).join('') +
+      `</div></div>
       <button class="btn small" id="tr-cfg-save">Save for tomorrow</button></div>`;
+    h += videosBox();
     return h + '</details>';
   }
 
@@ -247,6 +256,194 @@
     if (!T.journal.length) return '';
     return '<div class="p-card"><b>\u{1f4d4} Travel journal</b>' + T.journal.slice(0, 10).map(j =>
       `<div class="p-hint">${esc(j.day)} \u00b7 ${esc(j.city)} \u00b7 ${esc(j.team.join(', ') || 'no team')} \u00b7 ${j.reward ? esc(j.reward.name) : 'visit recorded'}</div>`).join('') + '</div>';
+  }
+
+  // ---- Watch & Learn (see lessons.py) ----
+  let playing = false;          // the lesson's player is open in the card
+  let editQid = null;           // the lesson open for editing in the parent list
+  let addMsg = '';              // what the last paste did, shown under the box
+  let pasteText = '';           // the paste box keeps its text across redraws
+  let players = null;           // other profiles, for "Also offer to"
+  const LAPI = () => `/api/db/users/${encodeURIComponent(USER())}/lessons`;
+  const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+  function lessonCard() {
+    const L = T.lesson;
+    if (!L) return '';
+    const tag = T.video_day ? ' \u00b7 <span class="wl-tag">Earns the ChessTempo key today</span>' : ' \u00b7 Optional';
+    let h = `<div class="p-req wl-card ${esc(L.status)}" id="tr-lesson"><div class="wl-lab">Watch &amp; Learn${tag}</div>
+      <div class="wl-name">${esc(L.name)}</div><div class="wl-meta">${esc(L.meta)}</div>`;
+    if (L.long && L.status !== 'confirmed') h += `<div class="p-hint">Watch one example, up to ${L.long_min} minutes. You don't need the whole video.</div>`;
+    if (playing && L.status !== 'confirmed') {
+      h += `<div class="wl-player"><iframe src="${esc(L.embed_url)}" title="${esc(L.name)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+      if (!L.long) h += `<div class="p-hint">Starts at ${esc(L.start_clock)} and stops at ${esc(L.end_clock)}.</div>`;
+    }
+    if (L.status === 'returned' && L.note) h += `<div class="tr-status needs_review">\u21a9 A parent sent this back: \u201c${esc(L.note)}\u201d</div>`;
+    if (L.status !== 'confirmed') h += `<div class="wl-q">${esc(L.prompt)}</div>`;
+    if (L.status === 'pending') {
+      h += '<div class="tr-status waiting">\u23f3 Waiting for parent</div><div class="wl-btns">' +
+        `<button class="btn small ghost" data-wl="${playing ? 'close' : 'watch'}">${playing ? 'Close video' : '\u25b6 Watch again'}</button>` +
+        '<button class="btn small ghost" data-wl="unavailable">Report unavailable</button></div>';
+    } else if (L.status === 'confirmed') {
+      h += '<div class="tr-status confirmed">\u2713 Watched. Nice learning!</div>' +
+        `<div class="wl-btns"><button class="btn small ghost" data-wl="${playing ? 'close' : 'watch'}">${playing ? 'Close video' : '\u25b6 Watch again'}</button></div>`;
+      if (playing) h += `<div class="wl-player"><iframe src="${esc(L.embed_url)}" title="${esc(L.name)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+    } else {
+      h += '<div class="wl-btns">' + (playing ? '<button class="btn small" data-wl="done">I\'m done</button><button class="btn small ghost" data-wl="close">Close video</button>'
+                                             : '<button class="btn small" data-wl="watch">\u25b6 Watch lesson</button><button class="btn small ghost" data-wl="done">I\'m done</button>') +
+        '<button class="btn small ghost" data-wl="unavailable">Report unavailable</button></div>';
+    }
+    h += `<div class="p-hint"><a href="${esc(L.watch_url)}" target="_blank" rel="noopener noreferrer">Open on YouTube \u2197</a> \u00b7 leaves Fischer Chess</div>`;
+    return h + '</div>';
+  }
+
+  function lessonRow(v, kind) {
+    const btn = (act, label, extra = '') => `<button class="btn small ghost" data-la="${act}" data-q="${v.queue_id}"${extra}>${label}</button>`;
+    let b = '';
+    if (kind === 'next') b = btn('up', '\u2191', ' aria-label="Move up"') + btn('down', '\u2193', ' aria-label="Move down"') + btn('edit', 'Edit') + btn('pause', 'Pause');
+    if (kind === 'paused') b = btn('resume', 'Resume') + btn('edit', 'Edit') + btn('archive', 'Archive');
+    if (kind === 'drafts') b = btn('approve', 'Approve') + btn('edit', 'Edit') + btn('archive', 'Archive');
+    if (kind === 'watched') b = btn('review', 'Review again') + btn('offer', 'Offer to\u2026');
+    if (kind === 'unavailable') b = btn('available', 'It works again') + btn('archive', 'Archive');
+    if (kind === 'archived') b = btn('draft', 'Restore');
+    if (kind === 'next' || kind === 'drafts' || kind === 'paused') b += btn('offer', 'Offer to\u2026');
+    let h = `<div class="wl-row"><div class="wl-rt"><b>${esc(v.name)}</b><small>${esc(v.meta || '')}${v.watched_at ? ' \u00b7 ' + esc(v.watched_at) : ''}</small>
+      ${v.needs_title ? '<small class="wl-warn">Needs a name before it can be approved.</small>' : ''}</div><div class="wl-rb">${b}</div></div>`;
+    if (editQid === v.queue_id) h += editForm(v);
+    return h;
+  }
+
+  function editForm(v) {
+    return `<div class="wl-edit" data-edit="${v.queue_id}">
+      <label>Name <input class="tr-in" data-f="name" maxlength="80" value="${esc(v.name === 'Untitled video' ? '' : v.name)}" placeholder="${esc(v.title || 'Name for the child')}"></label>
+      <label>Question <input class="tr-in" data-f="prompt" maxlength="200" value="${esc(v.has_prompt ? v.prompt : '')}" placeholder="Show me one idea you learned."></label>
+      <label>Topic <input class="tr-in" data-f="topic" maxlength="60" value="${esc(v.topic || '')}"></label>
+      <div class="wl-clip"><label>Start <input class="tr-in s" data-f="start" value="${v.start ? esc(v.start_clock) : ''}" placeholder="0:00"></label>
+      <label>End <input class="tr-in s" data-f="end" value="${esc(v.end_clock)}" placeholder="none"></label></div>
+      <div class="wl-btns"><button class="btn small" data-la="save" data-q="${v.queue_id}">Save</button>
+      <a class="btn small ghost" href="${esc(v.watch_url)}" target="_blank" rel="noopener noreferrer">\u25b6 Preview</a>
+      <button class="btn small ghost" data-la="cancel" data-q="${v.queue_id}">Cancel</button></div></div>`;
+  }
+
+  function videosBox() {
+    const V = T.lessons || {};
+    const sec = (title, list, kind) => list && list.length ? `<div class="wl-sec">${title}</div>` + list.map(v => lessonRow(v, kind)).join('') : '';
+    let h = `<details class="wl-videos"${editQid || addMsg ? ' open' : ''}><summary><b>\u{1f3ac} Videos</b> \u00b7 for <b>${esc(USER())}</b> \u00b7 ${V.left || 0} up next</summary>`;
+    h += `<label class="tr-lab" for="wl-paste">Paste YouTube links (one per line)</label>
+      <textarea id="wl-paste" class="tr-in" rows="2" placeholder="https://youtu.be/\u2026">${esc(pasteText)}</textarea>
+      <div class="wl-btns"><button class="btn small" id="wl-add">Add to queue</button><button class="btn small ghost" id="wl-draft">Save as draft</button></div>`;
+    if (addMsg) h += `<div class="wl-msg">${addMsg}</div>`;
+    if (V.today) h += `<div class="wl-sec">Today</div><div class="wl-row"><div class="wl-rt"><b>${esc(V.today.name)}</b><small>${esc(V.today.meta || '')} \u00b7 ${esc({assigned: 'not started', pending: 'waiting for you', returned: 'sent back', confirmed: 'watched'}[V.today.day_status] || '')}</small></div>
+      <div class="wl-rb">${V.today.day_status !== 'confirmed' ? '<button class="btn small ghost" id="wl-withdraw">Withdraw</button>' : ''}</div></div>`;
+    h += sec(`Up next \u00b7 ${V.left || 0} left`, V.next, 'next');
+    if ((V.left || 0) <= 2) h += '<div class="wl-warn">Only ' + (V.left || 0) + ' lesson' + (V.left === 1 ? '' : 's') + ' left. Add more videos.</div>';
+    h += sec('Paused', V.paused, 'paused') + sec('Drafts', V.drafts, 'drafts') + sec('Watched', V.watched, 'watched') +
+         sec('Unavailable', V.unavailable, 'unavailable') + sec('Archived', V.archived, 'archived');
+    h += `<div class="wl-sec">Files</div><div class="wl-btns"><button class="btn small ghost" id="wl-starter">Load starter list</button>
+      <label class="btn small ghost wl-file">Import CSV<input type="file" id="wl-import" accept=".csv,text/csv" hidden></label>
+      <button class="btn small ghost" id="wl-export">Export CSV</button></div>`;
+    return h + '</details>';
+  }
+
+  function lessonPending() {
+    return (T.lesson_pending || []).map(x => `<div class="p-row tr-pend wl-pend"><span><b>Watch &amp; Learn \u00b7 ${esc(x.name)}</b> \u00b7 ${esc(x.day)}<br>
+      <small>Ask: ${esc(x.prompt)}</small><br><a href="${esc(x.watch_url)}" target="_blank" rel="noopener noreferrer">\u25b6 Preview clip</a></span>
+      <span><button class="btn small" data-wlc="${x.day_id}">Confirm</button> <button class="btn small ghost" data-wlr="${x.day_id}">Return with note</button></span></div>`).join('');
+  }
+
+  async function lcall(method, path, body) {
+    const r = await fetch(LAPI() + path, {method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
+    const d = await r.json();
+    if (!r.ok) { alert(d.error || 'That did not work.'); return null; }
+    return d;
+  }
+
+  function bindLessons(panel) {
+    panel.querySelectorAll('[data-wl]').forEach(b => b.onclick = async () => {
+      const a = b.dataset.wl;
+      if (a === 'watch') { playing = true; M().redraw(); return; }
+      if (a === 'close') { playing = false; M().redraw(); return; }
+      if (a === 'done') { const d = await call('POST', '/lesson/done'); if (d) { playing = false; apply(d); } return; }
+      if (a === 'unavailable' && confirm('Is this video not playing? It will be hidden and a parent will be told.')) {
+        const d = await call('POST', '/lesson/unavailable'); if (d) { playing = false; apply(d); }
+      }
+    });
+    const paste = $('wl-paste'); if (paste) paste.oninput = () => { pasteText = paste.value; };
+    const add = async approve => {
+      const p = withPin(); if (!p) return;
+      const d = await lcall('POST', '/add', {pin: p, text: pasteText, approve});
+      if (!d) return;
+      const ok = d.added.filter(x => x.ok), bad = d.added.filter(x => !x.ok);
+      const next = (d.lessons.next || []);
+      addMsg = ok.map(x => {
+        const pos = next.findIndex(v => v.queue_id === x.queue_id);
+        const where = x.status === 'draft' ? (x.needs_title ? 'Saved as a draft. Give it a name to approve it.' : 'Saved as a draft.')
+          : pos === 0 ? (d.lessons.today ? `It's next after ${esc(d.lessons.today.name)}.` : "It's first in line.")
+          : pos > 0 ? `It's next after ${esc(next[pos - 1].name)}.` : '';
+        return `${x.duplicate ? '\u2139 Already in the list' : '\u2713 Added'} <b>${esc(x.title)}</b>${x.channel ? ' \u00b7 ' + esc(x.channel) : ''}${x.start ? ' \u00b7 from ' + Math.floor(x.start / 60) + ':' + String(x.start % 60).padStart(2, '0') : ''}. ${where}` +
+               (x.warning ? `<br><small class="wl-warn">${esc(x.warning)}</small>` : '');
+      }).concat(bad.map(x => `\u2717 <b>${esc(x.line.slice(0, 60))}</b>: ${esc(x.error)}`)).join('<br>');
+      if (ok.length && !bad.length) pasteText = '';
+      apply(d);
+    };
+    const ab = $('wl-add'); if (ab) ab.onclick = () => add(true);
+    const db = $('wl-draft'); if (db) db.onclick = () => add(false);
+    const wd = $('wl-withdraw');
+    if (wd) wd.onclick = async () => { const p = withPin(); if (!p) return; if (confirm("Take away today's lesson? The next one is offered instead.")) apply(await lcall('POST', '/withdraw', {pin: p})); };
+    panel.querySelectorAll('[data-la]').forEach(b => b.onclick = async () => {
+      const a = b.dataset.la, q = Number(b.dataset.q);
+      if (a === 'edit') { editQid = q; M().redraw(); return; }
+      if (a === 'cancel') { editQid = null; M().redraw(); return; }
+      const p = withPin(); if (!p) return;
+      if (a === 'save') {
+        const box = panel.querySelector(`[data-edit="${q}"]`), f = {};
+        box.querySelectorAll('[data-f]').forEach(i => { f[i.dataset.f] = i.value; });
+        const d = await lcall('PUT', `/${q}`, {pin: p, fields: f});
+        if (d) { editQid = null; apply(d); }
+        return;
+      }
+      if (a === 'up' || a === 'down') { apply(await lcall('POST', `/${q}/move`, {pin: p, direction: a})); return; }
+      if (a === 'offer') {
+        if (!players) { try { players = (await (await fetch('/api/db/users')).json()).map(u => u.username || u).filter(n => n && n !== USER()); } catch (e) { players = []; } }
+        if (!players.length) { alert('There are no other players.'); return; }
+        const who = prompt(`Offer this lesson to which player?\n${players.join(', ')}`);
+        if (!who) return;
+        const d = await lcall('POST', `/${q}/offer`, {pin: p, user: who.trim()});
+        if (d) { addMsg = d.offered ? `\u2713 Offered to <b>${esc(who.trim())}</b>.` : `\u2139 <b>${esc(who.trim())}</b> already has it.`; apply(d); }
+        return;
+      }
+      apply(await lcall('POST', `/${q}/status`, {pin: p, action: a}));
+    });
+    const imp = async text => {
+      const p = withPin(); if (!p) return;
+      const d = await lcall('POST', '/import', {pin: p, csv: text});
+      if (!d) return;
+      const im = d.imported;
+      addMsg = `Imported ${im.accepted.length} as drafts \u00b7 ${im.duplicate.length} already in the list \u00b7 ${im.invalid.length} skipped` +
+        im.invalid.map(x => `<br><small class="wl-warn">Row ${x.line}: ${esc(x.reason)}</small>`).join('');
+      apply(d);
+    };
+    const st = $('wl-starter'); if (st) st.onclick = async () => imp(await (await fetch('/static/lessons/starter.csv')).text());
+    const fi = $('wl-import'); if (fi) fi.onchange = async () => { if (fi.files[0]) imp(await fi.files[0].text()); fi.value = ''; };
+    const ex = $('wl-export');
+    if (ex) ex.onclick = async () => {
+      const p = withPin(); if (!p) return;
+      const d = await lcall('POST', '/export', {pin: p});
+      if (!d) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([d.csv], {type: 'text/csv'}));
+      a.download = `watch-and-learn-${USER()}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+    panel.querySelectorAll('[data-wlc]').forEach(b => b.onclick = async () => {
+      const p = withPin(); if (!p) return;
+      apply(await lcall('POST', `/reports/${b.dataset.wlc}/confirm`, {pin: p}));
+    });
+    panel.querySelectorAll('[data-wlr]').forEach(b => b.onclick = async () => {
+      const p = withPin(); if (!p) return;
+      const note = prompt('What should they try again? (optional)') || '';
+      apply(await lcall('POST', `/reports/${b.dataset.wlr}/return`, {pin: p, note}));
+    });
   }
 
   // ---- actions ----
@@ -305,9 +502,12 @@
       const p = withPin(); if (!p) return;
       const cats = [['cf-t', 'tactics'], ['cf-e', 'endgames'], ['cf-o', 'openings']].filter(([id]) => $(id).checked).map(x => x[1]);
       const n = id => Number($(id).value);
-      const d = await call('PUT', '/config', {pin: p, cfg: {fischer_n: n('cf-f'), tactics_n: n('cf-tn'), endgames_n: n('cf-en'), openings_n: n('cf-on'), cats}});
+      const video_days = [...panel.querySelectorAll('[data-vd].on')].map(b => Number(b.dataset.vd));
+      const d = await call('PUT', '/config', {pin: p, cfg: {fischer_n: n('cf-f'), tactics_n: n('cf-tn'), endgames_n: n('cf-en'), openings_n: n('cf-on'), cats, video_days}});
       if (d) { apply(d); alert('Saved. The new targets start tomorrow.'); }
     };
+    panel.querySelectorAll('[data-vd]').forEach(b => b.onclick = () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    bindLessons(panel);
   }
 
   UI.calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
